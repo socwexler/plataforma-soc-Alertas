@@ -48,4 +48,6 @@ docker run -d --rm --name soc-prueba-sim --network soc-prueba_default --network-
 MSYS_NO_PATHCONV=1 prueba e2e_config
 MSYS_NO_PATHCONV=1 prueba e2e_alertas            # bandeja de alertas de GLPI: después de e2e_config
 MSYS_NO_PATHCONV=1 prueba e2e_sharepoint "$(w "$D/plataforma-soc/datos/sharepoint")" "$(w "$R")"   # anexos desde SharePoint (carpeta y Graph)
+prueba e2e_seguridad                             # límite de ingreso, cabeceras y API sin root: va al final (bloquea la IP)
+docker restart soc-prueba-api-1 >/dev/null        # borra los bloqueos de ingreso en memoria
 echo; if [ "$FALLOS" = 0 ]; then echo "PRUEBAS CORRECTAS"; else echo "PRUEBAS CON FALLOS: $FALLOS"; exit 1; fi

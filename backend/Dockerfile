@@ -16,5 +16,9 @@ COPY backend/scripts ./scripts
 COPY backend/alembic.ini ./
 COPY backend/migraciones ./migraciones
 
+# Sin privilegios: solo escribe en /tmp; /datos y /sharepoint son de solo lectura
+RUN groupadd --system --gid 10001 soc && useradd --system --uid 10001 --gid soc --create-home soc
+USER soc
+
 EXPOSE 8000
 CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--proxy-headers"]

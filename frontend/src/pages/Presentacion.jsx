@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Link, useParams, useSearchParams } from "react-router-dom";
+import { useParams, useSearchParams } from "react-router-dom";
 import { token } from "../api";
 
 /** Presentación HTML del informe a pantalla completa (la genera el servidor con la identidad Wexler). */
@@ -22,7 +22,8 @@ export default function Presentacion() {
       {error && <div className="alerta error" style={{ margin: 20 }}>No se pudo cargar la presentación: {error.message}</div>}
       {!html && !error && <div className="vacio" style={{ color: "#ccc" }}>Generando presentación…</div>}
       {html && <iframe ref={marco} onLoad={() => marco.current?.contentWindow?.focus()} title="Presentación" srcDoc={html} allow="fullscreen" style={{ border: 0, width: "100%", height: "100%" }} />}
-      <Link to={`/informes/${id}`} className="volver-pres">← Volver al informe</Link>
+      {/* enlace normal (no Link): recarga con la CSP completa de la aplicación */}
+      <a href={`/informes/${id}`} className="volver-pres">← Volver al informe</a>
     </div>
   );
 }

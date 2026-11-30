@@ -37,6 +37,11 @@ El `convertidor` es [Gotenberg](https://gotenberg.dev) con las fuentes de la pla
 
 Todo corre con Docker Compose. Solo se publica el puerto de `web` (8080 por defecto); la base de datos y la API quedan en la red interna de Docker.
 
+Protecciones de la instalación:
+- **Intentos de ingreso:** tras 5 intentos fallidos de un usuario desde la misma IP, ese usuario queda bloqueado 15 minutos en esa IP; una IP con 50 fallos en total también se bloquea. Los ingresos correctos no cuentan, y un ingreso correcto reinicia el conteo del usuario. Se ajusta con `LOGIN_FALLOS_MAX` y `LOGIN_BLOQUEO_MINUTOS` en el `.env` (0 lo desactiva). El conteo está en memoria: reiniciar la API lo borra.
+- **Cabeceras de nginx** (`frontend/nginx.conf` y `cabeceras.conf`): política de contenido (CSP) que solo admite scripts propios, más `X-Frame-Options`, `nosniff` y `Referrer-Policy`, sin mostrar la versión de nginx. La presentación (`/informes/{id}/presentacion`, que se abre en pestaña nueva) lleva una CSP mínima porque usa scripts y estilos en línea y el mapa de Internet. Por eso el modo día/noche inicial está en `public/tema-inicial.js` y no en línea.
+- **La API corre sin privilegios** (usuario 10001). Solo escribe en `/tmp`; `instalar.sh` da a ese grupo lectura de `datos/` cuando se ejecuta como root.
+
 ## Instalación en el servidor Linux
 
 1. Instale Docker Engine y el plugin de Compose.

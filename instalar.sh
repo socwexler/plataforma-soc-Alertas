@@ -60,6 +60,8 @@ else
   ok ".env creado con claves aleatorias (solo lo lee este usuario)"
 fi
 mkdir -p datos
+# La API corre sin privilegios (usuario 10001): debe poder leer /datos sin abrirlo a todos
+if [ "$(id -u)" = 0 ]; then chgrp -R 10001 datos && chmod -R g+rX datos; fi
 
 echo "== Compilando y levantando (la primera vez tarda varios minutos)"
 docker compose up -d --build

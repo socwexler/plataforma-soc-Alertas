@@ -7,6 +7,10 @@ class Settings(BaseSettings):
     database_url: str
     jwt_secret: str
     jwt_horas: int = 10
+    # Ingreso: tras N intentos fallidos del mismo usuario desde la misma IP se bloquea por M minutos
+    # (la IP en total admite 10×N fallos). 0 desactiva el límite.
+    login_fallos_max: int = 5
+    login_bloqueo_minutos: int = 15
     admin_usuario: str = "admin"
     admin_password: str | None = None
     # SLA de notificación por criticidad: minutos entre la alerta del SIEM y el reporte al cliente
