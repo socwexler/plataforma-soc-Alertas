@@ -257,6 +257,8 @@ def crear(datos: CasoIn, crear_ticket: bool = False, alerta_id: int | None = Non
         except glpi.ErrorGLPI as e:
             c.glpi_error = f"No se pudo agregar el seguimiento en GLPI: {e}"
             db.commit()
+        else:
+            glpi.llevar_estado(db, c, yo)
     if crear_ticket and settings.glpi_activo and not c.glpi_ticket_id:
         try:
             glpi.crear_ticket_para_caso(db, db.get(Caso, c.id), yo)
@@ -301,14 +303,17 @@ def editar(cid: int, datos: CasoIn, db: Session = Depends(get_db), yo: Usuario =
         db.add(Seguimiento(caso_id=c.id, autor_id=yo.id, autor_nombre=yo.nombre, tipo="estado",
                            comentario=f"Estado: {ETIQUETA_ESTADO[estado_anterior]} → {ETIQUETA_ESTADO[c.estado]}"))
     db.commit()
-    _resolver_al_cerrar(db, c, yo, estado_anterior)
+    _ticket_segun_estado(db, c, yo, estado_anterior)
     db.expire_all()
     return db.get(Caso, cid)
 
 
-def _resolver_al_cerrar(db: Session, c: Caso, yo: Usuario, estado_anterior: str):
+def _ticket_segun_estado(db: Session, c: Caso, yo: Usuario, estado_anterior: str):
+    """Con/Sin retroalimentación cambian el estado del ticket; cerrar el caso lo resuelve."""
+    if c.estado != estado_anterior and c.estado != "CERRADO":
+        glpi.llevar_estado(db, c, yo)
     if (c.estado == "CERRADO" and estado_anterior != "CERRADO" and c.glpi_ticket_id
-            and settings.glpi_activo and settings.glpi_resolver_al_cerrar and (c.glpi_estado or 0) < 5):
+            and settings.glpi_activo and settings.glpi_resolver_al_cerrar and c.glpi_estado not in glpi.RESUELTOS):
         try:
             glpi.resolver_ticket_de_caso(db, c, yo)
             c.glpi_error = None
@@ -347,7 +352,7 @@ def cambiar_estado(cid: int, estado: Estado = Form(), comentario: str = Form("",
         a.seguimiento_id = s.id
     db.add_all(nuevos)
     db.commit()
-    _resolver_al_cerrar(db, c, yo, anterior)
+    _ticket_segun_estado(db, c, yo, anterior)
     db.expire_all()
     return db.get(Caso, cid)
 
@@ -528,8 +533,11 @@ def _nota(db: Session, c: Caso, yo: Usuario, texto: str):
     db.add(Seguimiento(caso_id=c.id, autor_id=yo.id, autor_nombre=yo.nombre, tipo="adjunto", comentario=texto))
 
 
-def _leer_archivos(c: Caso, archivos: list[UploadFile], tipo: str, yo: Usuario) -> list[Adjunto]:
-    """Todo o nada: si un archivo no es válido, no se acepta ninguno."""
+def _leer_archivos(c: Caso, archivos: list[UploadFile], tipo: str, yo: Usuario,
+                   descripciones: list[str] = ()) -> list[Adjunto]:
+    """Todo o nada: si un archivo no es válido, no se acepta ninguno. descripciones va en el mismo orden que archivos."""
+    if len(descripciones) > len(archivos) or any(len(d.strip()) > 300 for d in descripciones):
+        raise HTTPException(422, "Cada descripción admite hasta 300 caracteres, una por archivo")
     limite, usado = settings.adjuntos_caso_max_mb * adjuntos.MB, sum(a.tamano for a in c.adjuntos)
     huellas = {(a.sha256, a.tipo) for a in c.adjuntos}
     nuevos = []
@@ -544,23 +552,33 @@ def _leer_archivos(c: Caso, archivos: list[UploadFile], tipo: str, yo: Usuario) 
             if usado > limite:
                 raise adjuntos.ErrorAdjunto(f"El caso superaría {settings.adjuntos_caso_max_mb} MB en archivos")
             huellas.add((d["sha256"], tipo))
-            nuevos.append(Adjunto(caso_id=c.id, incluir=tipo != "GESTION", subido_por=yo.nombre, **d))
+            desc = descripciones[len(nuevos)].strip() if len(nuevos) < len(descripciones) else ""
+            nuevos.append(Adjunto(caso_id=c.id, incluir=tipo != "GESTION", subido_por=yo.nombre, descripcion=desc or None, **d))
     except adjuntos.ErrorAdjunto as e:
         raise HTTPException(422, str(e))
     return nuevos
 
 
 @router.post("/{cid}/adjuntos", response_model=CasoOut, status_code=201)
-def subir_adjuntos(cid: int, archivos: list[UploadFile], tipo: str = Form("ADJUNTO"), db: Session = Depends(get_db),
-                   yo: Usuario = Depends(requiere("casos.crear"))):
+def subir_adjuntos(cid: int, archivos: list[UploadFile], tipo: str = Form("ADJUNTO"), descripciones: list[str] = Form([]),
+                   db: Session = Depends(get_db), yo: Usuario = Depends(requiere("casos.crear"))):
+    """Si el caso ya tiene ticket, las evidencias se publican en GLPI (documento y seguimiento con su descripción)."""
     c = _para_correo(db, cid, yo)
     if tipo not in ("EVIDENCIA", "ADJUNTO"):
         raise HTTPException(422, "Tipo no válido")
-    nuevos = _leer_archivos(c, archivos, tipo, yo)
+    nuevos = _leer_archivos(c, archivos, tipo, yo, descripciones)
     db.add_all(nuevos)
-    _nota(db, c, yo, f"{'Evidencia' if tipo == 'EVIDENCIA' else 'Adjunto'}: " + ", ".join(a.nombre for a in nuevos))
+    _nota(db, c, yo, f"{'Evidencia' if tipo == 'EVIDENCIA' else 'Adjunto'}: "
+          + ", ".join(a.nombre + (f" ({a.descripcion})" if a.descripcion else "") for a in nuevos))
     _revisar_de_nuevo(db, c, yo)
     db.commit()
+    if tipo == "EVIDENCIA" and c.glpi_ticket_id and settings.glpi_activo:
+        try:
+            glpi.publicar_evidencias(db, c, nuevos, yo)
+            c.glpi_error = None
+        except glpi.ErrorGLPI as e:
+            c.glpi_error = f"La evidencia quedó en el caso, pero no en GLPI: {e}"
+        db.commit()
     db.expire_all()
     return db.get(Caso, cid)
 
@@ -579,11 +597,17 @@ def marcar_adjunto(cid: int, aid: int, datos: AdjuntoIn, db: Session = Depends(g
     c, a = _para_correo(db, cid, yo), _adjunto(db, cid, aid)
     if a.tipo == "GESTION":
         raise HTTPException(422, "Es una evidencia de gestión: no va en el correo al cliente")
-    if a.incluir != datos.incluir:
+    if datos.incluir is not None and a.incluir != datos.incluir:
         a.incluir = datos.incluir
         _nota(db, c, yo, f"{a.nombre}: {'se incluye en' if a.incluir else 'no va en'} el correo")
         _revisar_de_nuevo(db, c, yo)
-        db.commit()
+    desc = (datos.descripcion or "").strip() or None
+    if "descripcion" in datos.model_fields_set and desc != a.descripcion:
+        a.descripcion = desc
+        _nota(db, c, yo, f"{a.nombre}: descripción «{desc or 'sin descripción'}»"
+                         + (" (en GLPI queda la que tenía)" if a.glpi_documento_id else ""))
+        _revisar_de_nuevo(db, c, yo)
+    db.commit()
     db.expire_all()
     return db.get(Caso, cid)
 

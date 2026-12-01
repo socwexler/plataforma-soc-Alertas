@@ -88,7 +88,7 @@ const antesTicket = posts().filter(x => x.ruta.endsWith("/Ticket")).length, ante
 const ev = new Date(Date.parse(a1.fecha_alerta)).toISOString(), t0 = Date.now();
 [s, r] = await j(T.N1, `/casos?crear_ticket=true&alerta_id=${a1.id}`, "POST", { ...base, alerta: a1.titulo, criticidad: "Crítica", fecha_evento: ev, glpi_ticket_id: 555 }); const k1 = r;
 ver("crea el caso", s === 201 && r.numero?.startsWith("WX"), r);
-ver("con el ticket del SIEM", r.glpi_ticket_id === 9101 && r.glpi_estado === 1, [r.glpi_ticket_id, r.glpi_estado]);
+ver("con el ticket del SIEM, que pasa a En curso (asignado)", r.glpi_ticket_id === 9101 && r.glpi_estado === 2 && !r.glpi_error, [r.glpi_ticket_id, r.glpi_estado, r.glpi_error]);
 ver("no crea otro ticket", posts().filter(x => x.ruta.endsWith("/Ticket")).length === antesTicket);
 const seg = posts().filter(x => x.ruta.endsWith("/ITILFollowup"));
 ver("deja seguimiento en GLPI", seg.length === antesSeg + 1 && seg.at(-1).cuerpo.includes(k1.numero) && /"items_id":\s?9101/.test(seg.at(-1).cuerpo), seg.at(-1));

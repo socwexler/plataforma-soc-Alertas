@@ -279,6 +279,8 @@ class Adjunto(Base):
     sha256: Mapped[str] = mapped_column(String(64))
     ancho: Mapped[int | None] = mapped_column(Integer)
     incluir: Mapped[bool] = mapped_column(Boolean, default=True)     # va en el correo al cliente
+    descripcion: Mapped[str | None] = mapped_column(String(300))       # qué muestra la imagen (va debajo en la plantilla)
+    glpi_documento_id: Mapped[int | None] = mapped_column(Integer)    # documento en el ticket GLPI (evidencias)
     seguimiento_id: Mapped[int | None] = mapped_column(ForeignKey("seguimientos.id", ondelete="SET NULL", name="fk_adjunto_seguimiento"))
     contenido: Mapped[bytes] = mapped_column(LargeBinary, deferred=True)  # no se carga al listar
     subido_por: Mapped[str] = mapped_column(String(120))

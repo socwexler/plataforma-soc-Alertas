@@ -9,8 +9,14 @@ from .models import Caso
 TZ = ZoneInfo(settings.zona_horaria)
 
 
-def construir_notificacion(c: Caso, evidencias: list[tuple[str, int, str]] = ()) -> dict:
-    """evidencias: (src de la imagen, ancho en px, nombre), ya listas para el recuadro de la plantilla."""
+def evidencias(c: Caso, src) -> list[tuple[str, int, str, str | None]]:
+    """Evidencias del recuadro de la plantilla (las marcadas para el correo). src(adjunto) da la dirección de la imagen."""
+    return [(src(a), min(a.ancho or ANCHO, ANCHO - 30), a.nombre, a.descripcion)
+            for a in c.adjuntos if a.incluir and a.tipo == "EVIDENCIA"]
+
+
+def construir_notificacion(c: Caso, evidencias: list[tuple[str, int, str, str | None]] = ()) -> dict:
+    """evidencias: (src de la imagen, ancho en px, nombre, descripción), ya listas para el recuadro de la plantilla."""
     fecha = c.fecha_evento.astimezone(TZ).strftime("%d/%m/%Y %H:%M") if c.fecha_evento else ""
     tactica = c.tactica.nombre if c.tactica else (c.tactica_original or "")
     secciones = [
@@ -65,8 +71,9 @@ def _tabla(c: Caso, titulo: str, tactica: str, secciones: list, evidencias=()) -
     resumen, analisis, log, acciones = (v for _, v in secciones)
     fecha = c.fecha_bitacora.strftime("%d/%m/%Y") if c.fecha_bitacora else ""
     imagenes = (f'<td colspan="4" bgcolor="{CLARO}" align="center" style="background:{CLARO};border:1px solid #000000;padding:8px">'
-                + "<br><br>".join(f'<img src="{html.escape(src)}" width="{w}" alt="{html.escape(nom)}" style="width:{w}px;max-width:100%">'
-                                  for src, w, nom in evidencias) + "</td>")
+                + "<br><br>".join(f'<img src="{html.escape(src)}" width="{w}" alt="{html.escape(desc or nom)}" style="width:{w}px;max-width:100%">'
+                                  + (f'<br><span style="font-size:13px;color:#333333">{_multilinea(desc)}</span>' if desc else "")
+                                  for src, w, nom, desc in evidencias) + "</td>")
     filas = [
         cab(titulo, 4),
         cab("Numero de reporte") + dato(c.numero, fondo=GRIS, extra="font-size:16px;") + cab("Criticidad / Impacto")

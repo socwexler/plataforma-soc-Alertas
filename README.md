@@ -11,7 +11,7 @@ Reemplaza la bitácora en Excel por una aplicación web con base de datos.
 - Importación de la bitácora Excel desde la aplicación.
 
 **Fase 2:**
-- Tickets en GLPI 10: se crean al registrar el caso, con reintento, seguimientos, solución al cerrar y sincronización del estado.
+- Tickets en GLPI 10 u 11: se crean al registrar el caso con sus evidencias, con reintento, seguimientos, estado según la retroalimentación, solución al cerrar y sincronización del estado.
 - **Alertas por tratar:** los tickets que el SIEM crea en GLPI por correo llegan a una bandeja; al reportarlos se crea el caso con el mismo ticket.
 - Tablero: casos por analista, criticidad por día, estados, tiempos de reporte y SLA, carga por hora, alertas y clientes.
 - Migraciones de esquema con Alembic: las actualizaciones no borran datos.
@@ -70,7 +70,7 @@ Nadie escribe destinatarios al enviar: salen del cliente del caso.
 
 ## Evidencias y adjuntos
 
-- **Evidencia:** imagen PNG o JPG; sale dentro del recuadro *Evidencias* de la plantilla: en la pestaña *Notificación* (y al copiarla) y en el borrador de Outlook. Se puede pegar un recorte con Ctrl+V. Se guarda sin metadatos (autor, equipo, ubicación).
+- **Evidencia:** imagen PNG o JPG; sale dentro del recuadro *Evidencias* de la plantilla: en la pestaña *Notificación* (y al copiarla) y en el borrador de Outlook. Se puede pegar un recorte con Ctrl+V. Se guarda sin metadatos (autor, equipo, ubicación). Cada evidencia admite una **descripción** (hasta 300 caracteres: qué muestra la imagen), que sale debajo de ella en la plantilla, el correo y GLPI; se escribe antes de cargarla y se puede corregir después.
 - **Cambio de estado:** al marcar un estado (o con *Agregar evidencia*) se puede escribir un detalle y cargar el soporte: correo (`.msg`, `.eml`), imagen o documento. Lo hacen todos los roles menos el CISO, en cualquier caso vigente aunque no sea propio. Queda en el seguimiento con el nombre de quien lo hizo; es interno: no va en la plantilla ni en el correo, y no devuelve el caso a revisión. Los correos que traen ejecutables, HTML o macros se rechazan. Para guardar un correo en Outlook: *Archivo → Guardar como*.
 - **Adjunto:** pdf, docx, xlsx, pptx, csv, txt, log, json, zip, png, jpg; va pegado al correo.
 - *En el correo* decide si el archivo se envía al cliente; desmarcado queda solo en el caso.
@@ -78,7 +78,7 @@ Nadie escribe destinatarios al enviar: salen del cliente del caso.
 - **Se rechazan** ejecutables, macros, HTML, SVG, zip con ejecutables y archivos cuyo contenido no corresponde a su extensión. **No hay antivirus:** no suba muestras de malware.
 - **Límites** (`.env`): `ADJUNTO_MAX_MB` por archivo (15), `CORREO_MAX_MB` por correo (15; lo bloquea), `ADJUNTOS_CASO_MAX_MB` por caso (60).
 - **Avisa** si el nombre o el texto de un archivo menciona a otro cliente. Solo lee el texto de csv, txt, log y json; no revisa PDF, Word, Excel, zip ni imágenes.
-- Se guardan en la base de datos: entran en el respaldo y lo hacen crecer. No se suben a GLPI.
+- Se guardan en la base de datos: entran en el respaldo y lo hacen crecer. A GLPI solo van las **evidencias** marcadas *En el correo* (ver *Integración con GLPI*); los adjuntos y los soportes del cambio de estado no.
 - La importación *Reemplazar* se bloquea si hay casos importados con archivos.
 
 ## Integración con GLPI (10 u 11, API «Legacy REST»)
@@ -106,8 +106,10 @@ GLPI se usa para que el cliente tenga un número de ticket y para hacerle seguim
 
 | Momento | Qué pasa en GLPI |
 |---|---|
-| Al guardar un caso nuevo (casilla *Crear ticket en GLPI*) | Se crea el ticket en la entidad del cliente. El título es `[WX…] CLIENTE - Alerta - Criticidad` y el contenido es la notificación del caso. La urgencia y el impacto salen de la criticidad (Crítica 5, Alta 4, Media 3, Baja 2). |
-| Si GLPI falla o el cliente no tiene entidad | El caso **se guarda igual**. El error se muestra en el detalle con el botón **Reintentar crear ticket**. |
+| Al guardar un caso nuevo (casilla *Crear ticket en GLPI*) | Primero se cargan los archivos y luego se crea el ticket en la entidad del cliente. El título es `[WX…] CLIENTE - Alerta - Criticidad` y el contenido es la notificación del caso. La urgencia y el impacto salen de la criticidad (Crítica 5, Alta 4, Media 3, Baja 2). |
+| Evidencias | Cada evidencia se sube como **documento del ticket** (con la descripción como nombre) y se muestra en el recuadro *Evidencias* de la descripción del ticket, como si se hubiera pegado en GLPI. Las que se agregan con el ticket ya creado van como documento y en un seguimiento con su descripción. Corregir la descripción después no la cambia en GLPI. |
+| El caso pasa a **Sin retroalimentación** o **Con retroalimentación** (también al crear el ticket o al reportar una alerta) | El ticket pasa a **En curso (asignado)** o a **Aprobación**, respectivamente (*Configuración → GLPI*; «No cambiar» lo desactiva). Un ticket resuelto o cerrado no se reabre. Si GLPI no acepta el estado (por las transiciones permitidas del perfil), el caso cambia igual y el aviso queda en el detalle. |
+| Si GLPI falla o el cliente no tiene entidad | El caso **se guarda igual**. El error se muestra en el detalle con el botón **Reintentar crear ticket**. Si el ticket alcanzó a crearse y falla un paso posterior (evidencias o estado), el caso conserva el número y muestra el aviso. |
 | Comentario con *Publicar en GLPI* | Se agrega como seguimiento del ticket. |
 | El caso pasa a **Cerrado** | Se registra la solución en el ticket, con las acciones del cliente (`GLPI_RESOLVER_AL_CERRAR`). |
 | Cada `GLPI_SYNC_MINUTOS` | Se consulta el estado de los tickets abiertos de los últimos 90 días. Los cambios quedan en el historial del caso, y el estado se ve en la lista, el detalle y el tablero. |

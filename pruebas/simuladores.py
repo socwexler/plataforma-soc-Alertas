@@ -7,13 +7,15 @@ import json
 import os
 import socketserver
 import threading
+from email.parser import BytesParser
+from email.policy import default as POLITICA
 from datetime import datetime, timedelta, timezone
 from urllib.parse import parse_qs, unquote, urlsplit
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 CORREOS: list[dict] = []
 PETICIONES: list[dict] = []
-ESTADO = {"smtp": True, "glpi": True, "ajeno": False}
+ESTADO = {"smtp": True, "glpi": True, "ajeno": False, "rechazo": False}   # rechazo: GLPI no acepta pasar a Aprobación (10)
 SP = "/sp"   # carpeta de SharePoint de prueba (la misma que se monta en la plataforma)
 
 
@@ -39,6 +41,9 @@ ENTIDADES: dict[int, dict] = {0: {"id": 0, "name": "Root entity", "entities_id":
                               42: {"id": 42, "name": "Cliente Nieto", "entities_id": 41}}
 # Tickets «del SIEM» en GLPI: /_ticket/<id>/<entidad>/<urgencia>/<estado>/<minutos atrás>/<título>
 TICKETS: dict[int, dict] = {}
+# Tickets que crea la plataforma (siempre el 7001), documentos subidos y vínculos
+PROPIOS: dict[int, dict] = {}
+DOCUMENTOS: dict[int, dict] = {}
 CONTENIDO = ("&lt;p&gt;FortiSIEM: Fuerza bruta en VPN&lt;br&gt;IP origen: 203.0.113.7&lt;/p&gt;"
              "&lt;table&gt;&lt;tr&gt;&lt;td&gt;Usuario&lt;/td&gt;&lt;td&gt;jperez&lt;/td&gt;&lt;/tr&gt;&lt;/table&gt;"
              "&lt;script&gt;alert(1)&lt;/script&gt;&lt;p&gt;Acción: &amp;quot;Permitida&amp;quot;&lt;/p&gt;")
@@ -75,7 +80,34 @@ class Web(BaseHTTPRequestHandler):
             i = max(ENTIDADES) + 1
             ENTIDADES[i] = {"id": i, "name": e["name"], "entities_id": e["entities_id"], "comment": e.get("comment")}
             return self._r(201, json.dumps({"id": i, "message": ""}).encode())
+        if self.path.endswith("/Document"):
+            if self.headers.get("Session-Token") != "s" or not ESTADO["glpi"]:
+                return self._r(400, b'["ERROR","falla simulada"]')
+            msg = BytesParser(policy=POLITICA).parsebytes(f"Content-Type: {self.headers['Content-Type']}\r\n\r\n".encode() + cuerpo)
+            partes = {p.get_param("name", header="content-disposition"): p for p in msg.iter_parts()}
+            man, arch = json.loads(partes["uploadManifest"].get_payload(decode=True))["input"], partes.get("filename[0]")
+            if not arch or man.get("_filename") != [arch.get_filename()]:
+                return self._r(400, b'["ERROR_UPLOAD_FILE_TOO_BIG_POST_MAX_SIZE","sin archivo"]')
+            i = 301 + len(DOCUMENTOS)
+            DOCUMENTOS[i] = {"id": i, **man, "archivo": arch.get_filename(), "tipo": arch.get_content_type(),
+                             "tamano": len(arch.get_payload(decode=True))}
+            return self._r(201, json.dumps({"id": i, "message": "Document move succeeded."}).encode())
+        if self.path.endswith("/Ticket") and ESTADO["glpi"]:
+            PROPIOS[7001] = {"id": 7001, "status": 1, "content": json.loads(cuerpo)["input"]["content"]}
         self._r(400 if not ESTADO["glpi"] else 201, b'["ERROR","falla simulada"]' if not ESTADO["glpi"] else b'{"id": 7001}')
+
+    def do_PUT(self):
+        cuerpo = self.rfile.read(int(self.headers.get("Content-Length") or 0))
+        PETICIONES.append({"ruta": self.path, "metodo": "PUT", "cuerpo": cuerpo.decode("utf-8", "replace")})
+        tid, e = int(self.path.rsplit("/", 1)[-1]), json.loads(cuerpo)["input"]
+        if not ESTADO["glpi"]:
+            return self._r(400, b'["ERROR","falla simulada"]')
+        t = PROPIOS.get(tid) or TICKETS.get(tid) or PROPIOS.setdefault(tid, {"id": tid, "status": 2})
+        if "status" in e and not (ESTADO["rechazo"] and e["status"] == 10):   # GLPI ignora la transición sin error
+            t["status"] = e["status"]
+        if "content" in e:
+            t["content"] = e["content"]
+        self._r(200, json.dumps([{str(tid): True, "message": ""}]).encode())
 
     def do_GET(self):
         p, h = self.path, self.headers
@@ -140,6 +172,8 @@ class Web(BaseHTTPRequestHandler):
             return self._r(200, b'{"session": {"glpiname": "soc.api", "glpiactive_entity_name": "Raiz"}}')
         if urlsplit(p).path.endswith("/Entity"):
             return self._r(200, json.dumps(list(ENTIDADES.values())).encode())
+        if p == "/_glpi":
+            return self._r(200, json.dumps({"propios": PROPIOS, "documentos": DOCUMENTOS, "tickets": TICKETS}).encode())
         if p == "/_entidades":
             return self._r(200, json.dumps(ENTIDADES).encode())
         if urlsplit(p).path.endswith("/search/Ticket"):
@@ -148,6 +182,8 @@ class Web(BaseHTTPRequestHandler):
             return self._r(200, json.dumps({"totalcount": len(abiertos), "count": len(abiertos), "data": [{"2": t} for t in abiertos]}).encode())
         if "/Ticket/" in p:
             tid = p.rsplit("/", 1)[-1]
+            if tid.isdigit() and int(tid) in PROPIOS:   # los que crea la plataforma (e2e_alertas también simula uno del SIEM con el 7001)
+                return self._r(200, json.dumps(PROPIOS[int(tid)]).encode())
             if tid.isdigit() and int(tid) in TICKETS:
                 return self._r(200, json.dumps(TICKETS[int(tid)]).encode())
             return self._r(200, b'{"status": 2}')

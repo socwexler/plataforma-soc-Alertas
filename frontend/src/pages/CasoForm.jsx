@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { api } from "../api";
-import { imagenesPegadas, peso, subirAdjuntos, TIPOS } from "../components/Adjuntos";
+import { CampoDescripcion, imagenesPegadas, peso, subirAdjuntos, TIPOS } from "../components/Adjuntos";
 import { Campo, Combo, Crit, MsgError } from "../components/Ui";
 import { useAuth } from "../auth";
 import { aInputLocal, clave, CRITICIDADES, deInputLocal, duracion, ESTADOS, fechaHora, infoGlpi } from "../util";
@@ -42,9 +42,9 @@ export default function CasoForm() {
   const [original, setOriginal] = useState(null);
   const { puede, usuario } = useAuth();
   const [reporteOriginal, setReporteOriginal] = useState(null);   // {texto del campo, ISO guardado}
-  const [archivos, setArchivos] = useState([]);  // [{archivo, tipo}] se suben después de crear el caso
+  const [archivos, setArchivos] = useState([]);  // [{archivo, tipo, descripcion}] se suben después de crear el caso
   const agregar = (lista, tipo) => {
-    const nuevos = [...lista].map((archivo) => ({ archivo, tipo }));  // copia: al limpiar el <input> la lista se vacía
+    const nuevos = [...lista].map((archivo) => ({ archivo, tipo, descripcion: "" }));  // copia: al limpiar el <input> la lista se vacía
     setArchivos((x) => [...x, ...nuevos]);
   };
 
@@ -153,12 +153,14 @@ export default function CasoForm() {
     try {
       const r = editando
         ? await api(`/casos/${id}`, { metodo: "PUT", datos })
-        : await api("/casos", { metodo: "POST", datos, params: alerta ? { alerta_id: alerta.id } : { crear_ticket: glpi.activo && crearTicket } });
+        : await api("/casos", { metodo: "POST", datos, params: alerta ? { alerta_id: alerta.id } : {} });
       // El caso ya quedó guardado: si un archivo falla, se informa en el detalle y se puede volver a subir
       const fallas = [];
       for (const x of archivos) {
-        try { await subirAdjuntos(r.id, [x.archivo], x.tipo); } catch (err) { fallas.push(err.message); }
+        try { await subirAdjuntos(r.id, [x.archivo], x.tipo, [x.descripcion]); } catch (err) { fallas.push(err.message); }
       }
+      // El ticket se crea después de los archivos, para que lleve las evidencias; si falla, el error queda en el caso
+      if (!editando && !alerta && glpi.activo && crearTicket) await api(`/casos/${r.id}/glpi`, { metodo: "POST" }).catch(() => {});
       nav(`/casos/${r.id}`, { state: { creado: !editando, errorArchivos: fallas.length ? `El caso se guardó, pero no estos archivos: ${fallas.join("; ")}` : null } });
     } catch (err) {
       setError(err);
@@ -333,7 +335,8 @@ export default function CasoForm() {
           {archivos.map((x, i) => (
             <div key={i} className="adjunto">
               <span className="mini ext">{x.archivo.name.split(".").pop().toUpperCase()}</span>
-              <div style={{ flex: 1 }}>{x.archivo.name}<div className="tenue" style={{ fontSize: 12 }}>{x.tipo === "EVIDENCIA" ? "Evidencia (en la plantilla)" : "Adjunto (archivo aparte)"} · {peso(x.archivo.size)}</div></div>
+              <div style={{ flex: 1, minWidth: 0 }}>{x.archivo.name}<div className="tenue" style={{ fontSize: 12 }}>{x.tipo === "EVIDENCIA" ? "Evidencia (en la plantilla)" : "Adjunto (archivo aparte)"} · {peso(x.archivo.size)}</div>
+                {x.tipo === "EVIDENCIA" && <CampoDescripcion valor={x.descripcion} onCambio={(v) => setArchivos((l) => l.map((y, k) => (k === i ? { ...y, descripcion: v } : y)))} />}</div>
               <button type="button" className="btn chico peligro" onClick={() => setArchivos((l) => l.filter((_, k) => k !== i))}>Quitar</button>
             </div>
           ))}

@@ -17,7 +17,7 @@ from sqlalchemy.orm import Session
 from .adjuntos import MB, texto_de
 from .config import settings
 from .models import Caso, Cliente, Seguimiento
-from .notificacion import ANCHO, construir_notificacion
+from .notificacion import ANCHO, construir_notificacion, evidencias as _evidencias
 
 RECURSOS = Path(__file__).parent / "recursos_correo"
 _CORREO = re.compile(r"[a-z0-9][a-z0-9._%+'-]*@(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}")
@@ -111,11 +111,7 @@ def _menciona(texto: str, dominio: str) -> bool:
     return re.search(r"(?<![a-z0-9-])" + re.escape(dominio) + r"(?![a-z0-9-])", t) is not None
 
 
-def _evidencias(c: Caso, src) -> list[tuple[str, int, str]]:
-    return [(src(a), min(a.ancho or ANCHO, ANCHO - 30), a.nombre) for a in c.adjuntos if a.incluir and a.tipo == "EVIDENCIA"]
-
-
-def evidencias_en_linea(c: Caso) -> list[tuple[str, int, str]]:
+def evidencias_en_linea(c: Caso) -> list[tuple[str, int, str, str | None]]:
     """Evidencias incrustadas en el propio HTML: para verlas en pantalla y copiarlas con la plantilla."""
     return _evidencias(c, lambda a: f"data:{a.mime};base64,{base64.b64encode(a.contenido).decode()}")
 

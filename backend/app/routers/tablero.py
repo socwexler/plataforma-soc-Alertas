@@ -71,7 +71,7 @@ def tablero(
         _contar(sla),
         _contar(Caso.criticidad.in_(["Crítica", "Alta"])),
         _contar(Caso.glpi_ticket_id.is_not(None)),
-        _contar(Caso.glpi_ticket_id.is_not(None) & (func.coalesce(Caso.glpi_estado, 0) < 5)),
+        _contar(Caso.glpi_ticket_id.is_not(None) & func.coalesce(Caso.glpi_estado, 0).not_in((5, 6))),
     ).where(*F)).one()
     anterior = db.scalar(select(func.count()).select_from(Caso).where(*filtros(desde - timedelta(days=dias), desde - timedelta(days=1))))
     indicadores = {
@@ -129,7 +129,7 @@ def tablero(
     } for r in db.execute(
         select(Cliente.id, Cliente.codigo, Cliente.nombre, func.count(), _contar(Caso.estado != "SIN_RETRO"), MEDIANA,
                _contar(Caso.criticidad.in_(["Crítica", "Alta"])),
-               _contar(Caso.glpi_ticket_id.is_not(None) & (func.coalesce(Caso.glpi_estado, 0) < 5)))
+               _contar(Caso.glpi_ticket_id.is_not(None) & func.coalesce(Caso.glpi_estado, 0).not_in((5, 6))))
         .join(Caso.cliente).where(*F).group_by(Cliente.id).order_by(func.count().desc()))]
 
     glpi_estados = {str(e or 0): n for e, n in db.execute(

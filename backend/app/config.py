@@ -22,7 +22,7 @@ class Settings(BaseSettings):
     # Días antes del fin del contrato en que el cliente se marca «por vencer»
     contrato_aviso_dias: int = 60
 
-    # GLPI 10 (API REST). Si glpi_url está vacío la integración queda desactivada.
+    # GLPI 10 u 11 (API REST «Legacy»). Si glpi_url está vacío la integración queda desactivada.
     glpi_url: str | None = None              # p. ej. https://glpi.wexler.com.co/apirest.php
     glpi_app_token: str | None = None
     glpi_user_token: str | None = None       # token de API del usuario de servicio
@@ -34,6 +34,9 @@ class Settings(BaseSettings):
     glpi_resolver_al_cerrar: bool = True     # al cerrar el caso, se registra la solución en GLPI
     glpi_sync_minutos: int = 10              # cada cuánto se consulta el estado de los tickets abiertos
     glpi_url_tickets: str | None = None      # URL web para abrir un ticket; por defecto se deriva de glpi_url
+    # Estado del ticket según el del caso (0 = no cambiar). 10 = Aprobación y 2 = En curso (asignado) en GLPI 10/11
+    glpi_estado_con_retro: int = 10
+    glpi_estado_sin_retro: int = 2
     # Alertas por tratar: tickets que el SIEM crea en GLPI por correo. Se reconocen por al menos uno de los criterios.
     glpi_alertas_activo: bool = False
     glpi_alertas_origen_id: int | None = None      # origen de la solicitud de esos tickets (p. ej. Correo electrónico)

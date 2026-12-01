@@ -169,7 +169,7 @@ def _traer(db: Session) -> dict:
         for tid in [x for x in ids if x not in conocidos and x not in con_caso][:MAX_POR_VEZ]:
             t = g._req("GET", f"/Ticket/{tid}") or {}
             estado = _entero(t.get("status"), 1)
-            if estado >= 5:
+            if estado in (5, 6):
                 continue
             entidad = _entero(t.get("entities_id"), None)
             titulo = " ".join(str(t.get("name") or f"Ticket {tid}").split())[:300]
@@ -191,7 +191,7 @@ def _traer(db: Session) -> dict:
                 a.glpi_estado = g.estado_ticket(a.glpi_ticket_id)
             except ErrorGLPI:
                 continue
-            if a.glpi_estado >= 5:
+            if a.glpi_estado in (5, 6):   # resuelto o cerrado (10 = Aprobación sigue abierto)
                 a.estado, a.cerrada_en = "CERRADA_GLPI", ahora
                 cerradas += 1
     # aviso interno: superó su SLA sin que nadie la tome (una vez)

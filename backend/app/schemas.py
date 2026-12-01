@@ -236,13 +236,16 @@ class AdjuntoOut(ORM):
     mime: str
     tamano: int
     incluir: bool
+    descripcion: str | None = None
+    glpi_documento_id: int | None = None
     seguimiento_id: int | None
     subido_por: str
     creado_en: datetime
 
 
 class AdjuntoIn(BaseModel):
-    incluir: bool
+    incluir: bool | None = None
+    descripcion: str | None = Field(None, max_length=300)
 
 
 class MotivoIn(BaseModel):

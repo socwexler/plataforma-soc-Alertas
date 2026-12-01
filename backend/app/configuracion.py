@@ -31,6 +31,8 @@ def C(clave, etiqueta, tipo="texto", **kw):
     return {"clave": clave, "etiqueta": etiqueta, "tipo": tipo, **kw}
 
 
+ESTADOS_TICKET = {0: "No cambiar", 1: "Nuevo", 2: "En curso (asignado)", 3: "En curso (planificado)", 4: "En espera",
+                  10: "Aprobación"}
 SLA = [("critica", "Crítica"), ("alta", "Alta"), ("media", "Media"), ("baja", "Baja")]   # de la más a la menos exigente
 
 # tipo: texto | entero | si_no | secreto | opcion | url | host | correos
@@ -78,6 +80,10 @@ GRUPOS: dict[str, dict] = {
         C("glpi_origen_id", "ID del origen de la solicitud", "entero", opcional=True, min=1, max=10**9),
         C("glpi_crear_por_defecto", "Marcar «Crear ticket» por defecto", "si_no"),
         C("glpi_resolver_al_cerrar", "Resolver el ticket al cerrar el caso", "si_no"),
+        C("glpi_estado_sin_retro", "Estado del ticket con el caso SIN RETROALIMENTACIÓN", "opcion", opciones=[0, 1, 2, 3, 4, 10],
+          nombres=ESTADOS_TICKET),
+        C("glpi_estado_con_retro", "Estado del ticket con el caso CON RETROALIMENTACIÓN", "opcion", opciones=[0, 1, 2, 3, 4, 10],
+          nombres=ESTADOS_TICKET, ayuda="Se aplica al cambiar el estado del caso y al crear o tomar su ticket"),
         C("glpi_sync_minutos", "Sincronizar cada (minutos)", "entero", min=0, max=1440, ayuda="0 = solo manual"),
         C("glpi_url_tickets", "URL web para abrir un ticket", "url", opcional=True, ayuda="vacío = se deduce de la API"),
         C("glpi_alertas_activo", "Traer las alertas del SIEM (Alertas por tratar)", "si_no", ayuda="Tickets que el SIEM crea en GLPI por correo; se reconocen por al menos uno de los tres criterios siguientes"),

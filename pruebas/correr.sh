@@ -48,6 +48,7 @@ prueba e2e_correo "$(w "$D/sal")"
 docker run -d --rm --name soc-prueba-sim --network soc-prueba_default --network-alias sim -v "$(w "$P/simuladores.py"):/s.py:ro" -v "$(w "$D/plataforma-soc/datos/sharepoint"):/sp:ro" soc-prueba-api python -u //s.py >/dev/null && sleep 3
 MSYS_NO_PATHCONV=1 prueba e2e_config
 MSYS_NO_PATHCONV=1 prueba e2e_alertas            # bandeja de alertas de GLPI: después de e2e_config
+MSYS_NO_PATHCONV=1 prueba e2e_glpi_evidencias "$(w "$P")"   # evidencias con descripción y estado del ticket: después de e2e_alertas
 MSYS_NO_PATHCONV=1 prueba e2e_sharepoint "$(w "$D/plataforma-soc/datos/sharepoint")" "$(w "$R")"   # anexos desde SharePoint (carpeta y Graph)
 MSYS_NO_PATHCONV=1 prueba e2e_glpi_entidades     # script que crea en GLPI una entidad por cliente
 prueba e2e_seguridad                             # límite de ingreso, cabeceras y API sin root: va al final (bloquea la IP)

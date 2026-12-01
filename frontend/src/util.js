@@ -79,7 +79,7 @@ export async function copiarTexto(texto) {
   return ok;
 }
 
-export const ESTADOS_GLPI = { 1: "Nuevo", 2: "En curso (asignado)", 3: "En curso (planificado)", 4: "En espera", 5: "Resuelto", 6: "Cerrado" };
+export const ESTADOS_GLPI = { 1: "Nuevo", 2: "En curso (asignado)", 3: "En curso (planificado)", 4: "En espera", 5: "Resuelto", 6: "Cerrado", 10: "Aprobación" };
 
 let _glpi = null;
 /** Estado de la integración GLPI (se consulta una vez por sesión). */

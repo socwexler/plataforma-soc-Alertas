@@ -1,11 +1,15 @@
-"""Integración con GLPI 10 por API REST (apirest.php).
+"""Integración con GLPI 10 u 11 por la API REST «Legacy» (apirest.php).
 
 GLPI se usa para que el cliente tenga un número de ticket y para hacerle seguimiento;
 el detalle del caso vive en la plataforma.
 """
+import html
+import json
 import logging
+import secrets
 import threading
 from datetime import datetime, timedelta, timezone
+from urllib.parse import urlsplit
 
 import httpx
 from sqlalchemy import or_, select
@@ -14,13 +18,14 @@ from sqlalchemy.orm import Session
 from . import avisos
 from .config import settings
 from .db import SessionLocal
-from .models import Caso, Seguimiento, Usuario
-from .notificacion import construir_notificacion
+from .models import Adjunto, Caso, Seguimiento, Usuario
+from .notificacion import construir_notificacion, evidencias
 
 log = logging.getLogger("uvicorn.error")
 
 ESTADOS_GLPI = {1: "Nuevo", 2: "En curso (asignado)", 3: "En curso (planificado)", 4: "En espera",
-                5: "Resuelto", 6: "Cerrado"}
+                5: "Resuelto", 6: "Cerrado", 10: "Aprobación"}
+RESUELTOS = (5, 6)   # 10 (Aprobación) es mayor pero sigue abierto: no comparar con < 5
 # Criticidad del caso -> urgencia e impacto en GLPI (1 muy baja … 5 muy alta)
 URGENCIA = {"Crítica": 5, "Alta": 4, "Media": 3, "Baja": 2}
 
@@ -93,6 +98,26 @@ class ClienteGLPI:
     def estado_ticket(self, ticket_id: int) -> int:
         return int(self._req("GET", f"/Ticket/{ticket_id}")["status"])
 
+    def cambiar_estado(self, ticket_id: int, estado: int) -> int:
+        """Devuelve el estado con que quedó: GLPI puede no aceptar la transición sin dar error."""
+        self._req("PUT", f"/Ticket/{ticket_id}", json={"input": {"id": ticket_id, "status": estado}})
+        return self.estado_ticket(ticket_id)
+
+    def cambiar_contenido(self, ticket_id: int, contenido: str):
+        self._req("PUT", f"/Ticket/{ticket_id}", json={"input": {"id": ticket_id, "content": contenido}})
+
+    def subir_documento(self, ticket_id: int, a: Adjunto) -> int:
+        """Sube el archivo como documento de GLPI ya vinculado al ticket (como lo hace GLPI al pegar una imagen)."""
+        manifiesto = {"input": {"name": (a.descripcion or a.nombre)[:250], "_filename": [a.nombre],
+                                "itemtype": "Ticket", "items_id": ticket_id}}
+        r = self._req("POST", "/Document",
+                      headers={"Content-Type": f"multipart/form-data; boundary={secrets.token_hex(16)}"},
+                      files={"uploadManifest": (None, json.dumps(manifiesto), "application/json"),
+                             "filename[0]": (a.nombre, a.contenido, a.mime)})
+        if not isinstance(r, dict) or not r.get("id"):
+            raise ErrorGLPI(f"GLPI no guardó {a.nombre}: {r}")
+        return int(r["id"])
+
     def agregar_seguimiento(self, ticket_id: int, texto: str):
         self._req("POST", "/ITILFollowup",
                   json={"input": {"itemtype": "Ticket", "items_id": ticket_id, "content": texto}})
@@ -100,7 +125,7 @@ class ClienteGLPI:
     def resolver_ticket(self, ticket_id: int, texto: str):
         self._req("POST", "/ITILSolution",
                   json={"input": {"itemtype": "Ticket", "items_id": ticket_id, "content": texto}})
-        if self.estado_ticket(ticket_id) < 5:  # algunas configuraciones no cambian el estado solas
+        if self.estado_ticket(ticket_id) not in RESUELTOS:  # algunas configuraciones no cambian el estado solas
             self._req("PUT", f"/Ticket/{ticket_id}", json={"input": {"id": ticket_id, "status": 5}})
 
 
@@ -114,26 +139,111 @@ def crear_ticket_para_caso(db: Session, caso: Caso, autor: Usuario | None) -> in
     """Crea el ticket y lo guarda en el caso. Si falla, deja el error en el caso y lanza ErrorGLPI."""
     if caso.glpi_ticket_id:
         raise ErrorGLPI(f"El caso ya tiene el ticket GLPI {caso.glpi_ticket_id}")
+    tid = None
     try:
         if not caso.cliente.glpi_entidad_id:
             raise ErrorGLPI(f"El cliente {caso.cliente.codigo} no tiene asignada la entidad de GLPI (menú Clientes)")
         n = construir_notificacion(caso)
         with ClienteGLPI() as g:
             tid = g.crear_ticket(n["asunto"], n["html"], caso.cliente.glpi_entidad_id, caso.criticidad)
+            from .alertas import limpiar_ticket_propio   # aquí: alertas importa este módulo
+            limpiar_ticket_propio(db, tid)
+            caso.glpi_ticket_id = tid
+            caso.glpi_estado = 1
+            caso.glpi_error = None
+            caso.glpi_sincronizado_en = datetime.now(timezone.utc)
+            _seg(db, caso, autor, f"Ticket GLPI {tid} creado")
+            db.commit()
+            _evidencias_en_plantilla(g, db, caso, autor)
+            _aplicar_estado(g, db, caso, autor)
     except ErrorGLPI as e:
-        caso.glpi_error = str(e)
-        avisos.falla_glpi(db, str(e), caso)
+        caso.glpi_error = str(e) if tid is None else f"El ticket {tid} se creó, pero falló un paso posterior: {e}"
+        avisos.falla_glpi(db, caso.glpi_error, caso)
         db.commit()
-        raise
-    from .alertas import limpiar_ticket_propio   # aquí: alertas importa este módulo
-    limpiar_ticket_propio(db, tid)
-    caso.glpi_ticket_id = tid
-    caso.glpi_estado = 1
-    caso.glpi_error = None
-    caso.glpi_sincronizado_en = datetime.now(timezone.utc)
-    _seg(db, caso, autor, f"Ticket GLPI {tid} creado")
+        if tid is None:
+            raise
     db.commit()
     return tid
+
+
+def _ruta_web() -> str:
+    """Ruta de GLPI en su servidor ('' o p. ej. '/glpi'): los documentos se enlazan igual que los pega GLPI."""
+    return urlsplit(settings.glpi_url or "").path.rstrip("/").rsplit("/apirest.php", 1)[0].rstrip("/")
+
+
+def src_documento(doc_id: int, ticket_id: int) -> str:
+    return f"{_ruta_web()}/front/document.send.php?docid={doc_id}&itemtype=Ticket&items_id={ticket_id}"
+
+
+def _subir(g: ClienteGLPI, db: Session, caso: Caso, lista: list[Adjunto]):
+    for a in lista:
+        if not a.glpi_documento_id:
+            a.glpi_documento_id = g.subir_documento(caso.glpi_ticket_id, a)
+            db.commit()   # uno por uno: si falla el siguiente, no se vuelve a subir este
+
+
+def _evidencias_en_plantilla(g: ClienteGLPI, db: Session, caso: Caso, autor: Usuario | None):
+    """Las evidencias van como documentos del ticket y se muestran en el recuadro «Evidencias» de su descripción."""
+    lista = [a for a in caso.adjuntos if a.incluir and a.tipo == "EVIDENCIA"]
+    if not lista:
+        return
+    _subir(g, db, caso, lista)
+    tid = caso.glpi_ticket_id
+    g.cambiar_contenido(tid, construir_notificacion(caso, evidencias(caso, lambda a: src_documento(a.glpi_documento_id, tid)))["html"])
+    _seg(db, caso, autor, f"Evidencias en el ticket GLPI {tid}: " + ", ".join(a.nombre for a in lista))
+    db.commit()
+
+
+def publicar_evidencias(db: Session, caso: Caso, lista: list[Adjunto], autor: Usuario | None):
+    """Evidencias agregadas cuando el ticket ya existe: van como documentos y en un seguimiento con su descripción."""
+    tid = caso.glpi_ticket_id
+    with ClienteGLPI() as g:
+        _subir(g, db, caso, lista)
+        partes = []
+        for a in lista:
+            ancho = min(a.ancho or 770, 770)
+            partes.append(f'<p><img src="{html.escape(src_documento(a.glpi_documento_id, tid))}" width="{ancho}" '
+                          f'alt="{html.escape(a.descripcion or a.nombre)}" style="max-width:100%">'
+                          + (f"<br>{html.escape(a.descripcion)}" if a.descripcion else "") + "</p>")
+        g.agregar_seguimiento(tid, "<p>Evidencia agregada por el SOC de Wexler:</p>" + "".join(partes))
+    _seg(db, caso, autor, f"Evidencias publicadas en el ticket GLPI {tid}: " + ", ".join(a.nombre for a in lista))
+
+
+def estado_destino(caso: Caso) -> int | None:
+    """Estado que debe tener el ticket según el del caso (Configuración → GLPI); None = no se cambia."""
+    return {"CON_RETRO": settings.glpi_estado_con_retro, "SIN_RETRO": settings.glpi_estado_sin_retro}.get(caso.estado) or None
+
+
+def _aplicar_estado(g: ClienteGLPI, db: Session, caso: Caso, autor: Usuario | None):
+    destino, tid = estado_destino(caso), caso.glpi_ticket_id
+    if not destino:
+        return
+    actual = g.estado_ticket(tid)
+    caso.glpi_estado, caso.glpi_sincronizado_en = actual, datetime.now(timezone.utc)
+    if actual == destino:
+        return
+    if actual in RESUELTOS:   # no se reabre desde la plataforma
+        _seg(db, caso, autor, f"El ticket GLPI {tid} está {ESTADOS_GLPI[actual].lower()}: no se cambió a «{ESTADOS_GLPI.get(destino, destino)}»")
+        return
+    nuevo = g.cambiar_estado(tid, destino)
+    caso.glpi_estado = nuevo
+    if nuevo != destino:
+        raise ErrorGLPI(f"GLPI no aceptó el estado «{ESTADOS_GLPI.get(destino, destino)}» para el ticket {tid} "
+                        f"(quedó en «{ESTADOS_GLPI.get(nuevo, nuevo)}»). Revise en GLPI el perfil del usuario de servicio")
+    _seg(db, caso, autor, f"Estado del ticket {tid} en GLPI: {ESTADOS_GLPI.get(actual, actual)} → {ESTADOS_GLPI.get(nuevo, nuevo)}")
+
+
+def llevar_estado(db: Session, caso: Caso, autor: Usuario | None):
+    """Pone el ticket en el estado que corresponde al caso. Si GLPI falla, queda en caso.glpi_error (el caso no se afecta)."""
+    if not (caso.glpi_ticket_id and settings.glpi_activo and estado_destino(caso)):
+        return
+    try:
+        with ClienteGLPI() as g:
+            _aplicar_estado(g, db, caso, autor)
+        caso.glpi_error = None
+    except ErrorGLPI as e:
+        caso.glpi_error = f"No se pudo cambiar el estado del ticket en GLPI: {e}"
+    db.commit()
 
 
 def publicar_seguimiento(caso: Caso, texto: str):
@@ -157,7 +267,7 @@ def sincronizar(db: Session, dias: int = 90, maximo: int = 300) -> dict:
     desde = datetime.now(timezone.utc) - timedelta(days=dias)
     casos = db.scalars(
         select(Caso).where(Caso.glpi_ticket_id.is_not(None), Caso.fecha_evento >= desde,
-                           or_(Caso.glpi_estado.is_(None), Caso.glpi_estado < 6))
+                           or_(Caso.glpi_estado.is_(None), Caso.glpi_estado != 6))
         .order_by(Caso.glpi_sincronizado_en.asc().nulls_first()).limit(maximo)
     ).unique().all()
     cambios = errores = 0
