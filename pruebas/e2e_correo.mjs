@@ -9,7 +9,8 @@ for (const r of ["N1", "N2", "LIDER", "CISO"]) { const x = await j(A, "/usuarios
 const nuevo = async (codigo, nombre) => (await j(A, "/clientes", "POST", { codigo, nombre }))[1];
 const a = await nuevo("AAA", "Cliente A"), b = await nuevo("BBB", "Cliente B"), z = await nuevo("ZZZ", "Sin correos");
 const put = (t, c, d) => j(t, `/clientes/${c.id}/correos`, "PUT", { para: "", cc: "", dominios: "", ...d });
-ver("N2 no edita correos", (await put(T.N2, a, {}))[0] === 403);
+for (const x of ["N1", "CISO"]) ver(x + " no edita correos", (await put(T[x], a, {}))[0] === 403);
+ver("N2 ve los correos (clientes.editar)", (await j(T.N2, `/clientes/${a.id}/correos`))[0] === 200);
 ver("N1 no los ve", (await j(T.N1, `/clientes/${a.id}/correos`))[0] === 403);
 ver("la lista general no expone correos", !JSON.stringify((await j(T.N1, "/clientes"))[1]).includes("@"));
 let [s, r] = await put(T.LIDER, a, { dominios: "clientea.example", para: "uno@clientea.example; Pérez, Ana <ANA@sub.clientea.example>\nuno@clientea.example, dos@clientea.example", cc: "gerente@wexler.com.co, uno@clientea.example" });

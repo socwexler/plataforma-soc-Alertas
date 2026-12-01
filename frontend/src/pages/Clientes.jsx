@@ -108,7 +108,8 @@ function ModalLogo({ cliente, onCerrar, onCambio }) {
 
 export default function Clientes() {
   const { puede } = useAuth();
-  const admin = puede("clientes.admin"), verContrato = puede("contratos.ver");   // CISO: solo consulta el contrato
+  // admin (Líder, Admin): todo. edita (N2, N3): datos, correos, logo y contrato. CISO: solo consulta el contrato
+  const admin = puede("clientes.admin"), edita = puede("clientes.editar"), verContrato = puede("contratos.ver");
   const [contrato, setContrato] = useState(null);
   const [lista, setLista] = useState([]);
   const [editar, setEditar] = useState(null);
@@ -148,7 +149,7 @@ export default function Clientes() {
   return (
     <>
       <div className="cabecera">
-        <div><h1>Clientes</h1><p>{admin ? "Servicios contratados, contrato y PMO, destinatarios de las alertas y datos usados para los informes y GLPI."
+        <div><h1>Clientes</h1><p>{edita ? "Servicios contratados, contrato y PMO, destinatarios de las alertas y datos usados para los informes y GLPI."
           : "Servicios, contrato y PMO de cada cliente (solo consulta)."}</p></div>
         {admin && <button className="btn primario" onClick={() => { setError(null); setEditar({ ...NUEVO }); }}>+ Nuevo cliente</button>}
       </div>
@@ -158,29 +159,29 @@ export default function Clientes() {
         <div className="tabla-scroll">
         <table className="tabla">
           <thead><tr><th>Logo</th><th>Código</th><th>Nombre</th><th>Servicios</th>{verContrato && <th>Contrato</th>}<th>Periodo del informe</th><th className="num">EPS contratados</th>
-            {admin && <><th className="num">Entidad GLPI</th><th>Correos</th></>}<th>Estado</th>{admin && <th>Acciones</th>}</tr></thead>
+            {edita && <><th className="num">Entidad GLPI</th><th>Correos</th></>}<th>Estado</th>{edita && <th>Acciones</th>}</tr></thead>
           <tbody>
             {lista.map((c) => (
               <tr key={c.id} className={c.activo ? "" : "inactiva"}>
-                <td>{admin ? <button className="logo-mini" title={c.tiene_logo ? "Ver o cambiar el logo" : "Cargar logo"} onClick={() => setLogo(c)}>
+                <td>{edita ? <button className="logo-mini" title={c.tiene_logo ? "Ver o cambiar el logo" : "Cargar logo"} onClick={() => setLogo(c)}>
                   {c.tiene_logo ? <ImagenPrivada ruta={`/clientes/${c.id}/logo`} version={version} alt="" /> : "+ Logo"}</button>
                   : c.tiene_logo ? <span className="logo-mini"><ImagenPrivada ruta={`/clientes/${c.id}/logo`} version={version} alt="" /></span> : <span className="tenue">—</span>}</td>
                 <td><b>{c.codigo}</b></td>
                 <td>{c.nombre}</td>
                 <td>{[c.servicio_soc && "SOC", c.servicio_noc && "NOC"].filter(Boolean).join(" + ") || "—"}</td>
-                {verContrato && <td><button className="enlace sin-subrayado" title={admin ? "Ver o editar el contrato, el PMO y sus documentos" : "Ver el contrato"} onClick={() => setContrato(c)}>
+                {verContrato && <td><button className="enlace sin-subrayado" title={edita ? "Ver o editar el contrato, el PMO y sus documentos" : "Ver el contrato"} onClick={() => setContrato(c)}>
                   <ResumenContrato c={c.contrato} /></button></td>}
                 <td>{periodo(c.dia_corte)}</td>
                 <td className="num">{num(c.eps_contratados)}</td>
-                {admin && <>
+                {edita && <>
                 <td className="num">{c.glpi_entidad_id ?? <span className="tenue">sin asignar</span>}</td>
                 <td><button className="btn chico" onClick={(e) => { e.stopPropagation(); setCorreos(c); }}>
                   {c.total_correos ? `${c.total_correos} destinatario${c.total_correos > 1 ? "s" : ""}` : "Configurar"}</button></td>
                 </>}
                 <td>{c.activo ? "Habilitado" : <span className="badge etq">Deshabilitado</span>}</td>
-                {admin && <td><AccionesFila activo={c.activo} uso={c.uso}
+                {edita && <td><AccionesFila activo={c.activo} uso={c.uso}
                   onEditar={() => { setError(null); setEditar({ ...NUEVO, ...c, eps_contratados: c.eps_contratados ?? "", fuentes_licencia: c.fuentes_licencia ?? "", glpi_entidad_id: c.glpi_entidad_id ?? "", sharepoint_carpeta: c.sharepoint_carpeta ?? "" }); }}
-                  onEstado={() => setConfirmar({ tipo: "estado", c })} onEliminar={() => setConfirmar({ tipo: "eliminar", c })} /></td>}
+                  onEstado={admin ? () => setConfirmar({ tipo: "estado", c }) : null} onEliminar={admin ? () => setConfirmar({ tipo: "eliminar", c }) : null} /></td>}
               </tr>
             ))}
           </tbody>
@@ -197,7 +198,7 @@ export default function Clientes() {
               : "Volverá a aparecer al registrar casos y crear informes."}</p>
         </Confirmar>
       )}
-      {contrato && <ModalContrato cliente={contrato} editable={admin} onCerrar={() => setContrato(null)} onCambio={cargar} />}
+      {contrato && <ModalContrato cliente={contrato} editable={edita} onCerrar={() => setContrato(null)} onCambio={cargar} />}
       {logo && <ModalLogo cliente={logo} onCerrar={() => setLogo(null)} onCambio={() => { cargar(); setVersion((v) => v + 1); }} />}
       {correos && <ModalCorreos cliente={correos} onCerrar={() => setCorreos(null)} onGuardado={() => { setCorreos(null); cargar(); }} />}
       {editar && (
@@ -207,17 +208,18 @@ export default function Clientes() {
         </>}>
           <MsgError e={error} />
           <div className="grid g4">
-            <Campo etiqueta="Código"><input value={editar.codigo} onChange={set("codigo")} /></Campo>
+            <Campo etiqueta="Código"><input value={editar.codigo} onChange={set("codigo")} disabled={!admin} /></Campo>
             <Campo etiqueta="Nombre" className="span-todo" ><input value={editar.nombre} onChange={set("nombre")} /></Campo>
             <label className="check"><input type="checkbox" checked={editar.servicio_soc} onChange={set("servicio_soc")} /> Servicio SOC</label>
             <label className="check"><input type="checkbox" checked={editar.servicio_noc} onChange={set("servicio_noc")} /> Servicio NOC</label>
-            <label className="check span2"><input type="checkbox" checked={editar.activo} onChange={set("activo")} /> Cliente activo</label>
+            <label className="check span2"><input type="checkbox" checked={editar.activo} onChange={set("activo")} disabled={!admin} /> Cliente activo</label>
             <Campo etiqueta="Día de corte" ayuda={periodo(editar.dia_corte || 1)}><input type="number" min={1} max={28} value={editar.dia_corte} onChange={set("dia_corte")} /></Campo>
             <Campo etiqueta="EPS contratados"><input type="number" value={editar.eps_contratados} onChange={set("eps_contratados")} /></Campo>
             <Campo etiqueta="Fuentes por licencia"><input type="number" value={editar.fuentes_licencia} onChange={set("fuentes_licencia")} /></Campo>
-            <Campo etiqueta="ID de entidad en GLPI"><input type="number" value={editar.glpi_entidad_id} onChange={set("glpi_entidad_id")} /></Campo>
-            <Campo etiqueta="Carpeta en SharePoint" ayuda="vacío = el código"><input value={editar.sharepoint_carpeta || ""} onChange={set("sharepoint_carpeta")} maxLength={80} placeholder={editar.codigo || "código"} /></Campo>
+            <Campo etiqueta="ID de entidad en GLPI"><input type="number" value={editar.glpi_entidad_id} onChange={set("glpi_entidad_id")} disabled={!admin} /></Campo>
+            <Campo etiqueta="Carpeta en SharePoint" ayuda="vacío = el código"><input value={editar.sharepoint_carpeta || ""} onChange={set("sharepoint_carpeta")} maxLength={80} placeholder={editar.codigo || "código"} disabled={!admin} /></Campo>
           </div>
+          {!admin && <p className="tenue" style={{ margin: "10px 0 0" }}>El código, el estado, la entidad de GLPI y la carpeta de SharePoint los cambia el Líder SOC o el Administrador.</p>}
         </Modal>
       )}
     </>

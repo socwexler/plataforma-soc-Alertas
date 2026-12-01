@@ -68,8 +68,8 @@ export default function Layout() {
           )}
           {puede("kb.ver") && <NavLink to="/conocimiento"><Icono n="kb" />Base de conocimiento</NavLink>}
           {puede("informes.ver") && <NavLink to="/informes"><Icono n="informes" />Informes</NavLink>}
-          {(puede("clientes.admin") || puede("usuarios.admin") || puede("contratos.ver")) && <span className="sep">Administración</span>}
-          {(puede("clientes.admin") || puede("contratos.ver")) && <NavLink to="/clientes"><Icono n="clientes" />Clientes</NavLink>}
+          {(puede("clientes.editar") || puede("usuarios.admin") || puede("contratos.ver")) && <span className="sep">Administración</span>}
+          {(puede("clientes.editar") || puede("contratos.ver")) && <NavLink to="/clientes"><Icono n="clientes" />Clientes</NavLink>}
           {puede("importar") && <NavLink to="/importar"><Icono n="importar" />Importar bitácora</NavLink>}
           {puede("usuarios.admin") && <NavLink to="/usuarios"><Icono n="usuarios" />Usuarios</NavLink>}
           {puede("config.admin") && <NavLink to="/configuracion"><Icono n="config" />Configuración</NavLink>}

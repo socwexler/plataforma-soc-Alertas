@@ -16,7 +16,8 @@ const cl = (await j(A, "/clientes"))[1], ca = cl.find(c => c.codigo === X1.codig
 let s, r, b, h; const L = `/clientes/${ca.id}/logo`;
 // ---------- logo
 ver("sin logo", !ca.tiene_logo && (await raw(A, L))[0] === 404);
-for (const x of ["N1", "N2", "CISO"]) ver(x + " no carga logo", (await img(T[x], L, "logo_oscuro.png", "PUT"))[0] === 403);
+for (const x of ["N1", "CISO"]) ver(x + " no carga logo", (await img(T[x], L, "logo_oscuro.png", "PUT"))[0] === 403);
+[s, r] = await img(T.N2, L, "logo_oscuro.png", "PUT"); ver("N2 carga logo", s === 200 && r.tiene_logo, [s, r]);
 [s, r] = await img(T.LIDER, L, "logo_oscuro.png", "PUT"); ver("líder carga logo", s === 200 && r.tiene_logo && r.logo_claro === false, r);
 [s, b, h] = await raw(T.CISO, L); ver("todos ven el logo", s === 200 && h.get("content-type") === "image/png" && h.get("content-security-policy").includes("sandbox"));
 ver("recorta bordes vacíos", b.readUInt32BE(16) <= 900 && b.readUInt32BE(16) / b.readUInt32BE(20) > 3, [b.readUInt32BE(16), b.readUInt32BE(20)]);

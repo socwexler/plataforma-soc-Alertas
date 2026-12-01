@@ -139,7 +139,7 @@ export function ModalContrato({ cliente, editable, onCerrar, onCambio }) {
               <div className="span-todo"><button className="btn" disabled={!nuevo.archivo || ocupado} onClick={cargar}>{ocupado ? "Procesando…" : "Cargar documento"}</button></div>
             </div>
           )}
-          <p className="tenue" style={{ margin: "12px 0 0" }}>Solo lo ven el Líder SOC, el Administrador y el CISO; los analistas no.</p>
+          <p className="tenue" style={{ margin: "12px 0 0" }}>Lo ven N2, N3, el Líder SOC, el Administrador y el CISO (este solo consulta); el N1 no.</p>
         </>
       )}
       {quitar && (

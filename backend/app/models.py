@@ -64,7 +64,7 @@ class Cliente(Base):
     correos_en: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     activo: Mapped[bool] = mapped_column(Boolean, default=True)
 
-    # Contrato y PMO: lo ven Líder, Admin y CISO (contratos.ver); lo modifican Líder y Admin (clientes.admin)
+    # Contrato y PMO: lo ven N2, N3, Líder, Admin y CISO (contratos.ver); lo modifican N2, N3, Líder y Admin (clientes.editar)
     contrato_numero: Mapped[str | None] = mapped_column(String(60))
     contrato_inicio: Mapped[date | None] = mapped_column(Date)
     contrato_fin: Mapped[date | None] = mapped_column(Date)

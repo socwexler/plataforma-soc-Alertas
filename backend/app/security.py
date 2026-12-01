@@ -14,8 +14,11 @@ oauth2 = OAuth2PasswordBearer(tokenUrl="/api/auth/login")
 
 # Qué puede hacer cada rol. Todos los usuarios activos pueden ver los casos.
 _ANALISTA = {"casos.crear", "kb.ver"}
-_REVISOR = _ANALISTA | {"casos.revisar", "tablero.ver", "informes.ver", "informes.editar", "kb.editar", "casos.anular"}
-_LIDER = _REVISOR | {"informes.cerrar", "clientes.admin", "contratos.ver", "importar", "usuarios.admin", "kb.eliminar", "config.admin"}
+# clientes.editar: datos del cliente, correos, logo y contrato (decisión del usuario, 2026-12-01: es tarea del N2 y el N3).
+# Crear, habilitar/deshabilitar, eliminar, el código y las integraciones (GLPI, SharePoint) siguen en clientes.admin.
+_REVISOR = _ANALISTA | {"casos.revisar", "tablero.ver", "informes.ver", "informes.editar", "kb.editar", "casos.anular",
+                        "clientes.editar", "contratos.ver"}
+_LIDER = _REVISOR | {"informes.cerrar", "clientes.admin", "importar", "usuarios.admin", "kb.eliminar", "config.admin"}
 PERMISOS: dict[str, frozenset[str]] = {
     "N1": frozenset(_ANALISTA),
     "N2": frozenset(_REVISOR),

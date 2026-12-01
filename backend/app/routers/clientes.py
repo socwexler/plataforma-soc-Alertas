@@ -52,11 +52,21 @@ def crear(datos: ClienteIn, db: Session = Depends(get_db), yo: Usuario = Depends
     return c
 
 
+# Campos que solo cambia quien tiene clientes.admin (Líder y Admin): identifican al cliente o lo conectan con otros sistemas
+_SOLO_ADMIN = {"codigo": "el código", "activo": "el estado", "glpi_entidad_id": "la entidad de GLPI", "sharepoint_carpeta": "la carpeta de SharePoint"}
+
+
 @router.put("/{cid}", response_model=ClienteOut)
-def editar(cid: int, datos: ClienteIn, db: Session = Depends(get_db), yo: Usuario = Depends(requiere("clientes.admin"))):
+def editar(cid: int, datos: ClienteIn, db: Session = Depends(get_db), yo: Usuario = Depends(requiere("clientes.editar"))):
     c = db.get(Cliente, cid)
     if not c:
         raise HTTPException(404, "Cliente no encontrado")
+    if not tiene(yo, "clientes.admin"):
+        # N2/N3: lo que no envían se conserva; si envían otro valor, se rechaza
+        distintos = [t for k, t in _SOLO_ADMIN.items() if k in datos.model_fields_set and getattr(datos, k) != getattr(c, k)]
+        if distintos:
+            raise HTTPException(403, f"Solo el Líder SOC o el Administrador cambian {', '.join(distintos)}")
+        datos = datos.model_copy(update={k: getattr(c, k) for k in _SOLO_ADMIN})
     if db.scalar(select(Cliente).where(func.lower(Cliente.codigo) == datos.codigo.lower(), Cliente.id != cid)):
         raise HTTPException(409, "Ya existe un cliente con ese código")
     cambios = aplicar(c, datos.model_dump(), {"activo": "activo", "dia_corte": "día de corte", "codigo": "código"})
@@ -105,7 +115,7 @@ def ver_logo(cid: int, db: Session = Depends(get_db), _=Depends(usuario_actual))
 
 
 @router.put("/{cid}/logo", response_model=ClienteOut)
-def guardar_logo(cid: int, archivo: UploadFile, db: Session = Depends(get_db), yo: Usuario = Depends(requiere("clientes.admin"))):
+def guardar_logo(cid: int, archivo: UploadFile, db: Session = Depends(get_db), yo: Usuario = Depends(requiere("clientes.editar"))):
     c = _cliente(db, cid)
     try:
         d = imagenes.preparar(archivo.filename, archivo.file.read(5 * adjuntos.MB + 1), logo=True)
@@ -118,7 +128,7 @@ def guardar_logo(cid: int, archivo: UploadFile, db: Session = Depends(get_db), y
 
 
 @router.delete("/{cid}/logo", response_model=ClienteOut)
-def quitar_logo(cid: int, db: Session = Depends(get_db), yo: Usuario = Depends(requiere("clientes.admin"))):
+def quitar_logo(cid: int, db: Session = Depends(get_db), yo: Usuario = Depends(requiere("clientes.editar"))):
     c = _cliente(db, cid)
     if c.tiene_logo:
         c.logo = c.logo_mime = c.logo_claro = None
@@ -133,7 +143,7 @@ def _correos(c: Cliente) -> dict:
 
 
 @router.get("/{cid}/correos")
-def ver_correos(cid: int, db: Session = Depends(get_db), _=Depends(requiere("clientes.admin"))):
+def ver_correos(cid: int, db: Session = Depends(get_db), _=Depends(requiere("clientes.editar"))):
     c = db.get(Cliente, cid)
     if not c:
         raise HTTPException(404, "Cliente no encontrado")
@@ -141,7 +151,7 @@ def ver_correos(cid: int, db: Session = Depends(get_db), _=Depends(requiere("cli
 
 
 @router.put("/{cid}/correos")
-def guardar_correos(cid: int, datos: CorreosIn, db: Session = Depends(get_db), yo: Usuario = Depends(requiere("clientes.admin"))):
+def guardar_correos(cid: int, datos: CorreosIn, db: Session = Depends(get_db), yo: Usuario = Depends(requiere("clientes.editar"))):
     """Destinatarios del correo de alerta. Solo direcciones de los dominios del cliente (o propios)."""
     c = db.get(Cliente, cid)
     if not c:
@@ -204,7 +214,7 @@ def ver_contrato(cid: int, db: Session = Depends(get_db), _=Depends(requiere("co
 
 
 @router.put("/{cid}/contrato", response_model=ContratoOut)
-def guardar_contrato(cid: int, datos: ContratoIn, db: Session = Depends(get_db), yo: Usuario = Depends(requiere("clientes.admin"))):
+def guardar_contrato(cid: int, datos: ContratoIn, db: Session = Depends(get_db), yo: Usuario = Depends(requiere("clientes.editar"))):
     c = _cliente(db, cid)
     cambios = aplicar(c, {_CAMPOS[k]: v for k, v in datos.model_dump().items()}, _ETIQUETAS)
     if cambios:
@@ -216,7 +226,7 @@ def guardar_contrato(cid: int, datos: ContratoIn, db: Session = Depends(get_db),
 @router.post("/{cid}/contrato/documentos", response_model=ContratoOut, status_code=201)
 def subir_documento(cid: int, archivo: UploadFile, tipo: TipoDocContrato = Form(...), fecha: date | None = Form(None),
                     descripcion: str = Form("", max_length=300), db: Session = Depends(get_db),
-                    yo: Usuario = Depends(requiere("clientes.admin"))):
+                    yo: Usuario = Depends(requiere("clientes.editar"))):
     c = _cliente(db, cid)
     nombre = adjuntos.limpiar_nombre(archivo.filename)
     if nombre.rpartition(".")[2].lower() not in CONTRATO_EXT:
@@ -251,7 +261,7 @@ def descargar_documento(cid: int, did: int, db: Session = Depends(get_db), _=Dep
 
 
 @router.delete("/{cid}/contrato/documentos/{did}", response_model=ContratoOut)
-def quitar_documento(cid: int, did: int, db: Session = Depends(get_db), yo: Usuario = Depends(requiere("clientes.admin"))):
+def quitar_documento(cid: int, did: int, db: Session = Depends(get_db), yo: Usuario = Depends(requiere("clientes.editar"))):
     c, d = _cliente(db, cid), _documento(db, cid, did)
     registrar(db, yo, "eliminar", f"un documento del contrato del cliente {c.etiqueta}", f"{TIPOS_DOC[d.tipo]}: {d.nombre} (sha256 {d.sha256[:16]})")
     db.delete(d)
