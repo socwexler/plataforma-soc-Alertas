@@ -361,3 +361,13 @@ tr.anulado td { color: var(--tenue); }
 .codigo-paso { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 6px 0; }
 .codigo-paso code, .pasos code { background: var(--panel-2); border: 1px solid var(--borde); border-radius: 6px; padding: 2px 6px; font-size: 12.5px; overflow-wrap: anywhere; }
 .carpetas-paso { margin: 4px 0 0; padding-left: 18px; }
+
+/* ---------- contrato del cliente ---------- */
+.contrato-vigente { background: var(--ok-bg); color: var(--ok-tx); border-color: var(--ok-bd); }
+.contrato-por_vencer { background: var(--aviso-bg); color: var(--aviso-tx); border-color: var(--aviso-bd); }
+.contrato-vencido { background: var(--error-bg); color: var(--error-tx); border-color: var(--error-bd); }
+.contrato-por_iniciar { background: var(--gris-bg); color: var(--gris-tx); border-color: var(--gris-bd); }
+.resumen-contrato { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.enlace.sin-subrayado { text-decoration: none; color: inherit; }
+.enlace.sin-subrayado:hover .resumen-contrato > span:first-child { text-decoration: underline; }
+.carga-contrato { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--borde); }

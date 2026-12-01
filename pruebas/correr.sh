@@ -42,6 +42,7 @@ prueba e2e_baja
 prueba e2e_adj "$(w "$P")" "$(w "$D/sal")"
 prueba e2e_estado "$(w "$P")"
 prueba e2e_roles
+prueba e2e_contratos                             # contrato del cliente: fechas, PMO y documentos
 prueba e2e_correo "$(w "$D/sal")"
 # simuladores de GLPI, FortiSIEM y correo en la red de la copia; no salen a Internet
 docker run -d --rm --name soc-prueba-sim --network soc-prueba_default --network-alias sim -v "$(w "$P/simuladores.py"):/s.py:ro" -v "$(w "$D/plataforma-soc/datos/sharepoint"):/sp:ro" soc-prueba-api python -u //s.py >/dev/null && sleep 3

@@ -37,8 +37,8 @@ def limpiar_nombre(nombre: str | None) -> str:
     return f"{base[:120]}.{ext[:10]}" if punto and base else ""
 
 
-def validar(nombre: str | None, datos: bytes, tipo: str) -> dict:
-    """Devuelve los campos del adjunto (nombre, mime, contenido…) o lanza ErrorAdjunto."""
+def validar(nombre: str | None, datos: bytes, tipo: str, max_mb: int | None = None) -> dict:
+    """Devuelve los campos del adjunto (nombre, mime, contenido…) o lanza ErrorAdjunto. max_mb: otro límite (contratos)."""
     n = limpiar_nombre(nombre)
     ext = n.rpartition(".")[2].lower()
     permitidas = sorted([*PERMITIDAS, *CORREOS]) if tipo == "GESTION" else PERMITIDAS
@@ -46,8 +46,9 @@ def validar(nombre: str | None, datos: bytes, tipo: str) -> dict:
         raise ErrorAdjunto(f"{n or 'Archivo sin nombre'}: tipo no permitido. Se aceptan: {', '.join(permitidas)}")
     if not datos:
         raise ErrorAdjunto(f"{n}: el archivo está vacío")
-    if len(datos) > settings.adjunto_max_mb * MB:
-        raise ErrorAdjunto(f"{n}: supera {settings.adjunto_max_mb} MB")
+    limite = max_mb or settings.adjunto_max_mb
+    if len(datos) > limite * MB:
+        raise ErrorAdjunto(f"{n}: supera {limite} MB")
     ancho = None
     if ext in IMAGENES:
         formato, mime = IMAGENES[ext]

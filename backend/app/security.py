@@ -15,13 +15,13 @@ oauth2 = OAuth2PasswordBearer(tokenUrl="/api/auth/login")
 # Qué puede hacer cada rol. Todos los usuarios activos pueden ver los casos.
 _ANALISTA = {"casos.crear", "kb.ver"}
 _REVISOR = _ANALISTA | {"casos.revisar", "tablero.ver", "informes.ver", "informes.editar", "kb.editar", "casos.anular"}
-_LIDER = _REVISOR | {"informes.cerrar", "clientes.admin", "importar", "usuarios.admin", "kb.eliminar", "config.admin"}
+_LIDER = _REVISOR | {"informes.cerrar", "clientes.admin", "contratos.ver", "importar", "usuarios.admin", "kb.eliminar", "config.admin"}
 PERMISOS: dict[str, frozenset[str]] = {
     "N1": frozenset(_ANALISTA),
     "N2": frozenset(_REVISOR),
     "N3": frozenset(_REVISOR),
     "LIDER": frozenset(_LIDER),
-    "CISO": frozenset({"tablero.ver", "informes.ver"}),
+    "CISO": frozenset({"tablero.ver", "informes.ver", "contratos.ver"}),
     "ADMIN": frozenset(_LIDER | {"sistema.admin"}),
 }
 

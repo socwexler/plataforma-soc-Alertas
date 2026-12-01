@@ -17,6 +17,7 @@ REVISIONES = ("PENDIENTE", "REVISADO", "OBSERVADO")
 SERVICIOS = ("SOC", "NOC")
 CRITICIDADES = ("Crítica", "Alta", "Media", "Baja")
 ESTADOS = ("SIN_RETRO", "CON_RETRO", "CERRADO")
+TIPOS_DOC_CONTRATO = ("CONTRATO", "OTROSI", "PRORROGA", "ACTA", "OTRO")
 
 
 def _in(col: str, valores: tuple[str, ...]) -> str:
@@ -40,6 +41,8 @@ class Usuario(Base):
 
 class Cliente(Base):
     __tablename__ = "clientes"
+    __table_args__ = (CheckConstraint("contrato_fin IS NULL OR contrato_inicio IS NULL OR contrato_fin >= contrato_inicio",
+                                      name="ck_cliente_contrato_fechas"),)
 
     id: Mapped[int] = mapped_column(primary_key=True)
     codigo: Mapped[str] = mapped_column(String(20), unique=True)
@@ -61,6 +64,14 @@ class Cliente(Base):
     correos_en: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     activo: Mapped[bool] = mapped_column(Boolean, default=True)
 
+    # Contrato y PMO: lo ven Líder, Admin y CISO (contratos.ver); lo modifican Líder y Admin (clientes.admin)
+    contrato_numero: Mapped[str | None] = mapped_column(String(60))
+    contrato_inicio: Mapped[date | None] = mapped_column(Date)
+    contrato_fin: Mapped[date | None] = mapped_column(Date)
+    pmo_nombre: Mapped[str | None] = mapped_column(String(120))
+    pmo_correo: Mapped[str | None] = mapped_column(String(160))
+    pmo_telefono: Mapped[str | None] = mapped_column(String(40))
+
     # Logo para la presentación (PNG o JPG ya recortado). logo_claro: es blanco y va sobre fondo oscuro
     logo: Mapped[bytes | None] = mapped_column(LargeBinary, deferred=True)
     logo_mime: Mapped[str | None] = mapped_column(String(20))
@@ -77,6 +88,26 @@ class Cliente(Base):
     @property
     def etiqueta(self) -> str:
         return f"{self.codigo} - {self.nombre}"
+
+
+class DocumentoContrato(Base):
+    """Documentos del contrato del cliente (contrato, otrosíes, prórrogas, actas). Mismo acceso que el contrato.
+    Sin borrado en cascada: un cliente con documentos no se elimina, se deshabilita."""
+    __tablename__ = "documentos_contrato"
+    __table_args__ = (CheckConstraint(_in("tipo", TIPOS_DOC_CONTRATO), name="ck_documento_contrato_tipo"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    cliente_id: Mapped[int] = mapped_column(ForeignKey("clientes.id"), index=True)
+    tipo: Mapped[str] = mapped_column(String(10))
+    nombre: Mapped[str] = mapped_column(String(160))
+    descripcion: Mapped[str | None] = mapped_column(String(300))
+    fecha: Mapped[date | None] = mapped_column(Date)          # fecha del documento (firma)
+    mime: Mapped[str] = mapped_column(String(100))
+    tamano: Mapped[int] = mapped_column(Integer)
+    sha256: Mapped[str] = mapped_column(String(64))
+    contenido: Mapped[bytes] = mapped_column(LargeBinary, deferred=True)
+    subido_por: Mapped[str] = mapped_column(String(120))
+    creado_en: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
 class Tactica(Base):

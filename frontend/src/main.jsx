@@ -41,7 +41,7 @@ function Rutas() {
         {puede("kb.ver") && <Route path="conocimiento" element={<BaseConocimiento />} />}
         {puede("informes.ver") && <Route path="informes" element={<Informes />} />}
         {puede("informes.ver") && <Route path="informes/:id" element={<InformeEditor />} />}
-        {puede("clientes.admin") && <Route path="clientes" element={<Clientes />} />}
+        {(puede("clientes.admin") || puede("contratos.ver")) && <Route path="clientes" element={<Clientes />} />}
         {puede("importar") && <Route path="importar" element={<Importar />} />}
         {puede("usuarios.admin") && <Route path="usuarios" element={<Usuarios />} />}
         {puede("usuarios.admin") && <Route path="cambios" element={<Cambios />} />}

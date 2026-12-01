@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { api } from "../api";
 import { useAuth } from "../auth";
+import { ModalContrato, ResumenContrato } from "../components/Contrato";
 import { ImagenPrivada, subirImagen } from "../components/Imagen";
 import { AccionesFila, Campo, Confirmar, Modal, MsgError } from "../components/Ui";
 import { fechaHora, num } from "../util";
@@ -106,6 +107,9 @@ function ModalLogo({ cliente, onCerrar, onCambio }) {
 }
 
 export default function Clientes() {
+  const { puede } = useAuth();
+  const admin = puede("clientes.admin"), verContrato = puede("contratos.ver");   // CISO: solo consulta el contrato
+  const [contrato, setContrato] = useState(null);
   const [lista, setLista] = useState([]);
   const [editar, setEditar] = useState(null);
   const [error, setError] = useState(null);
@@ -144,32 +148,39 @@ export default function Clientes() {
   return (
     <>
       <div className="cabecera">
-        <div><h1>Clientes</h1><p>Servicios contratados, destinatarios de las alertas y datos usados para los informes y GLPI.</p></div>
-        <button className="btn primario" onClick={() => { setError(null); setEditar({ ...NUEVO }); }}>+ Nuevo cliente</button>
+        <div><h1>Clientes</h1><p>{admin ? "Servicios contratados, contrato y PMO, destinatarios de las alertas y datos usados para los informes y GLPI."
+          : "Servicios, contrato y PMO de cada cliente (solo consulta)."}</p></div>
+        {admin && <button className="btn primario" onClick={() => { setError(null); setEditar({ ...NUEVO }); }}>+ Nuevo cliente</button>}
       </div>
       <MsgError e={!editar && error} />
-      <PanelGlpi />
+      {admin && <PanelGlpi />}
       <div className="panel">
         <div className="tabla-scroll">
         <table className="tabla">
-          <thead><tr><th>Logo</th><th>Código</th><th>Nombre</th><th>Servicios</th><th>Periodo del informe</th><th className="num">EPS contratados</th><th className="num">Entidad GLPI</th><th>Correos</th><th>Estado</th><th>Acciones</th></tr></thead>
+          <thead><tr><th>Logo</th><th>Código</th><th>Nombre</th><th>Servicios</th>{verContrato && <th>Contrato</th>}<th>Periodo del informe</th><th className="num">EPS contratados</th>
+            {admin && <><th className="num">Entidad GLPI</th><th>Correos</th></>}<th>Estado</th>{admin && <th>Acciones</th>}</tr></thead>
           <tbody>
             {lista.map((c) => (
               <tr key={c.id} className={c.activo ? "" : "inactiva"}>
-                <td><button className="logo-mini" title={c.tiene_logo ? "Ver o cambiar el logo" : "Cargar logo"} onClick={() => setLogo(c)}>
-                  {c.tiene_logo ? <ImagenPrivada ruta={`/clientes/${c.id}/logo`} version={version} alt="" /> : "+ Logo"}</button></td>
+                <td>{admin ? <button className="logo-mini" title={c.tiene_logo ? "Ver o cambiar el logo" : "Cargar logo"} onClick={() => setLogo(c)}>
+                  {c.tiene_logo ? <ImagenPrivada ruta={`/clientes/${c.id}/logo`} version={version} alt="" /> : "+ Logo"}</button>
+                  : c.tiene_logo ? <span className="logo-mini"><ImagenPrivada ruta={`/clientes/${c.id}/logo`} version={version} alt="" /></span> : <span className="tenue">—</span>}</td>
                 <td><b>{c.codigo}</b></td>
                 <td>{c.nombre}</td>
                 <td>{[c.servicio_soc && "SOC", c.servicio_noc && "NOC"].filter(Boolean).join(" + ") || "—"}</td>
+                {verContrato && <td><button className="enlace sin-subrayado" title={admin ? "Ver o editar el contrato, el PMO y sus documentos" : "Ver el contrato"} onClick={() => setContrato(c)}>
+                  <ResumenContrato c={c.contrato} /></button></td>}
                 <td>{periodo(c.dia_corte)}</td>
                 <td className="num">{num(c.eps_contratados)}</td>
+                {admin && <>
                 <td className="num">{c.glpi_entidad_id ?? <span className="tenue">sin asignar</span>}</td>
                 <td><button className="btn chico" onClick={(e) => { e.stopPropagation(); setCorreos(c); }}>
                   {c.total_correos ? `${c.total_correos} destinatario${c.total_correos > 1 ? "s" : ""}` : "Configurar"}</button></td>
+                </>}
                 <td>{c.activo ? "Habilitado" : <span className="badge etq">Deshabilitado</span>}</td>
-                <td><AccionesFila activo={c.activo} uso={c.uso}
+                {admin && <td><AccionesFila activo={c.activo} uso={c.uso}
                   onEditar={() => { setError(null); setEditar({ ...NUEVO, ...c, eps_contratados: c.eps_contratados ?? "", fuentes_licencia: c.fuentes_licencia ?? "", glpi_entidad_id: c.glpi_entidad_id ?? "", sharepoint_carpeta: c.sharepoint_carpeta ?? "" }); }}
-                  onEstado={() => setConfirmar({ tipo: "estado", c })} onEliminar={() => setConfirmar({ tipo: "eliminar", c })} /></td>
+                  onEstado={() => setConfirmar({ tipo: "estado", c })} onEliminar={() => setConfirmar({ tipo: "eliminar", c })} /></td>}
               </tr>
             ))}
           </tbody>
@@ -186,6 +197,7 @@ export default function Clientes() {
               : "Volverá a aparecer al registrar casos y crear informes."}</p>
         </Confirmar>
       )}
+      {contrato && <ModalContrato cliente={contrato} editable={admin} onCerrar={() => setContrato(null)} onCambio={cargar} />}
       {logo && <ModalLogo cliente={logo} onCerrar={() => setLogo(null)} onCambio={() => { cargar(); setVersion((v) => v + 1); }} />}
       {correos && <ModalCorreos cliente={correos} onCerrar={() => setCorreos(null)} onGuardado={() => { setCorreos(null); cargar(); }} />}
       {editar && (

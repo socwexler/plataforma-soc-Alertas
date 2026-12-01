@@ -270,6 +270,7 @@ Para enviar al cliente: fondo claro, con más detalle, en PDF o HTML (panel *Pre
 - **Interacción:** clic en una criticidad para resaltarla, clic en la agenda para ir a una sección, clic en un boletín para ampliarlo, ayuda al pasar el cursor.
 - **Mapa:** ubica los países del anexo (`informes/mapa.py`), con pestañas Entrantes/Salientes, zoom y arrastre. El PDF trae un mapa por sentido. Un país sin ubicación conocida se lista al lado.
 - **El fondo del mapa se carga de Internet** (NASA GIBS y OpenStreetMap, sin clave) desde el navegador de quien presenta, y desde el servidor para el PDF. Solo se piden imágenes del mundo; no se envían datos del cliente. Sin conexión quedan las ubicaciones sobre una cuadrícula. Se cambia o desactiva con `MAPA_BASE`, `MAPA_LINEAS`, `MAPA_ATRIBUCION`.
+- **Contrato del cliente:** columna *Contrato* en **Clientes**. Guarda el número, las fechas de inicio y de finalización, el PMO (nombre, correo y teléfono) y los documentos: contrato, otrosíes, prórrogas, actas u otros (PDF, Word, Excel o imagen hasta 30 MB, validados por contenido). La lista marca *Vence en N días* desde `CONTRATO_AVISO_DIAS` antes (60 por defecto), *Vencido* y *Por iniciar*; no se envían correos. Lo ven el Líder, el Administrador y el CISO (este solo consulta); los analistas no ven ni los datos ni los documentos. Cada cambio queda en la auditoría. Un cliente con documentos no se elimina: se deshabilita.
 - **Logo del cliente:** *Clientes → Logo* (Líder y Administrador). PNG o JPG hasta 5 MB; se recorta el margen y, si es blanco, se muestra sobre fondo oscuro.
 - **Imagen del boletín:** en el editor del informe; también con Ctrl+V. Se ajusta a 2000 px. Al guardar se borran las que ningún boletín usa.
 - El logo y las imágenes no salen en el Word ni en el PDF del informe ejecutivo.
@@ -340,6 +341,8 @@ docker compose exec api python -m scripts.migrar_bitacora "/datos/BITACORA_NOC.x
 | Tablero e inicio; ver y descargar informes | – | ✓ | ✓ | ✓ | ✓ | ✓ |
 | Preparar informes; editar la base de conocimiento | – | ✓ | ✓ | ✓ | – | ✓ |
 | Cerrar o eliminar informes; eliminar casos de uso; clientes; importar; usuarios; configuración | – | – | – | ✓ | – | ✓ |
+| Ver el contrato, el PMO y sus documentos | – | – | – | ✓ | ✓ | ✓ |
+| Modificar el contrato y cargar o quitar documentos | – | – | – | ✓ | – | ✓ |
 | Administrar administradores | – | – | – | – | – | ✓ |
 
 - Los permisos se definen en `backend/app/security.py` (`PERMISOS`) y se validan en el servidor; el menú solo los refleja.
@@ -375,7 +378,7 @@ Seguridad:
 | | Editar y deshabilitar | Eliminar | No se elimina si tiene |
 |---|---|---|---|
 | Usuarios | Líder, Administrador | Líder, Administrador | casos, seguimientos o importaciones |
-| Clientes | Líder, Administrador | Líder, Administrador | casos o informes |
+| Clientes | Líder, Administrador | Líder, Administrador | casos, informes o documentos de contrato |
 | Casos de uso | N2 o superior | Líder, Administrador | casos |
 | Informes | N2 o superior (editar) | Líder, Administrador | estado Final |
 

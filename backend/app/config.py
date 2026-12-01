@@ -19,6 +19,8 @@ class Settings(BaseSettings):
     sla_media: int = 120
     sla_baja: int = 240
     zona_horaria: str = "America/Bogota"
+    # Días antes del fin del contrato en que el cliente se marca «por vencer»
+    contrato_aviso_dias: int = 60
 
     # GLPI 10 (API REST). Si glpi_url está vacío la integración queda desactivada.
     glpi_url: str | None = None              # p. ej. https://glpi.wexler.com.co/apirest.php

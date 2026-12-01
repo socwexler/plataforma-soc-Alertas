@@ -1,7 +1,8 @@
-from datetime import datetime
+import re
+from datetime import date, datetime
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 Rol = Literal["N1", "N2", "N3", "LIDER", "CISO", "ADMIN"]
 Revision = Literal["PENDIENTE", "REVISADO", "OBSERVADO"]
@@ -73,6 +74,67 @@ class ClienteOut(ClienteIn, ORM):
     tiene_logo: bool = False
     logo_claro: bool | None = None
     uso: str | None = None
+    contrato: dict | None = None      # resumen; solo para quien tiene contratos.ver
+
+
+_CORREO = re.compile(r"^[a-z0-9][a-z0-9._%+'-]*@(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}$")
+TipoDocContrato = Literal["CONTRATO", "OTROSI", "PRORROGA", "ACTA", "OTRO"]
+
+
+class ContratoIn(BaseModel):
+    numero: str | None = Field(default=None, max_length=60)
+    inicio: date | None = None
+    fin: date | None = None
+    pmo_nombre: str | None = Field(default=None, max_length=120)
+    pmo_correo: str | None = Field(default=None, max_length=160)
+    pmo_telefono: str | None = Field(default=None, max_length=40)
+
+    @field_validator("numero", "pmo_nombre", "pmo_correo", "pmo_telefono", mode="before")
+    @classmethod
+    def _vacio(cls, v):
+        v = " ".join(str(v).split()) if v is not None else ""
+        if any(ord(ch) < 32 for ch in v):
+            raise ValueError("Texto no válido")
+        return v or None
+
+    @field_validator("pmo_correo")
+    @classmethod
+    def _correo(cls, v):
+        if v is not None and not _CORREO.match(v := v.lower()):
+            raise ValueError("Correo del PMO no válido")
+        return v
+
+    @field_validator("pmo_telefono")
+    @classmethod
+    def _telefono(cls, v):
+        if v is not None and not re.fullmatch(r"[0-9+()\-. ]{5,40}|[0-9+()\-. ]{5,30} (ext|Ext|EXT)\.? ?[0-9]{1,6}", v):
+            raise ValueError("Teléfono del PMO no válido: solo números, espacios, + ( ) - y extensión")
+        return v
+
+    @model_validator(mode="after")
+    def _fechas(self):
+        if self.inicio and self.fin and self.fin < self.inicio:
+            raise ValueError("La fecha de finalización es anterior a la de inicio")
+        return self
+
+
+class DocumentoContratoOut(ORM):
+    id: int
+    tipo: TipoDocContrato
+    nombre: str
+    descripcion: str | None
+    fecha: date | None
+    mime: str
+    tamano: int
+    subido_por: str
+    creado_en: datetime
+
+
+class ContratoOut(ContratoIn):
+    estado: str | None = None         # por_iniciar | vigente | por_vencer | vencido (None sin fecha de fin)
+    dias: int | None = None           # días hasta la finalización (negativo: vencido)
+    aviso_dias: int
+    documentos: list[DocumentoContratoOut] = []
 
 
 class CorreosIn(BaseModel):

@@ -78,5 +78,5 @@ ver("Líder no asciende a admin", (await j(T.LIDER, "/usuarios/" + U.N2.id, "PUT
 ver("Líder no se asciende", (await j(T.LIDER, "/usuarios/" + U.LIDER.id, "PUT", d(U.LIDER, { rol: "N3" })))[0] === 400);
 ver("Líder sí gestiona analistas", (await j(T.LIDER, "/usuarios/" + u1b.id, "PUT", d(u1b, { activo: false })))[0] === 200);
 ver("usuario desactivado pierde acceso al instante", (await j(T.N1B, "/casos"))[0] === 401);
-ver("/auth/yo trae permisos", (await j(T.CISO, "/auth/yo"))[1].permisos.join() === "informes.ver,tablero.ver");
+ver("/auth/yo trae permisos", (await j(T.CISO, "/auth/yo"))[1].permisos.join() === "contratos.ver,informes.ver,tablero.ver");
 console.log(fallos ? `FALLOS: ${fallos} de ${n}` : `TODO BIEN: ${n} comprobaciones`);

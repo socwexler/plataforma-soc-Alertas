@@ -1,31 +1,40 @@
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
+from urllib.parse import quote
+from zoneinfo import ZoneInfo
 
-from fastapi import APIRouter, Depends, HTTPException, Response, UploadFile
+from fastapi import APIRouter, Depends, Form, HTTPException, Response, UploadFile
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from .. import adjuntos, correo, imagenes
 from ..auditoria import aplicar, eliminar, registrar
 from ..db import get_db
-from ..models import Caso, Cliente, Informe, Usuario
-from ..schemas import ClienteIn, ClienteOut, CorreosIn, EstadoIn
-from ..security import requiere, usuario_actual
+from ..config import settings
+from ..models import Caso, Cliente, DocumentoContrato, Informe, Usuario
+from ..schemas import ClienteIn, ClienteOut, ContratoIn, ContratoOut, CorreosIn, DocumentoContratoOut, EstadoIn, TipoDocContrato
+from ..security import requiere, tiene, usuario_actual
 
 router = APIRouter(prefix="/api/clientes", tags=["clientes"])
 
 
 @router.get("", response_model=list[ClienteOut])
-def listar(solo_activos: bool = False, db: Session = Depends(get_db), _=Depends(usuario_actual)):
+def listar(solo_activos: bool = False, db: Session = Depends(get_db), yo: Usuario = Depends(usuario_actual)):
     q = select(Cliente).order_by(Cliente.codigo)
     if solo_activos:
         q = q.where(Cliente.activo)
     usos = _usos(db)
-    return [ClienteOut.model_validate(c).model_copy(update={"uso": usos.get(c.id)}) for c in db.scalars(q)]
+    docs = dict(db.execute(select(DocumentoContrato.cliente_id, func.count()).group_by(DocumentoContrato.cliente_id)).all()) \
+        if tiene(yo, "contratos.ver") else None
+    return [ClienteOut.model_validate(c).model_copy(update={
+        "uso": usos.get(c.id), "contrato": None if docs is None else {**_vigencia(c), "numero": c.contrato_numero, "inicio": c.contrato_inicio,
+                                                                       "fin": c.contrato_fin, "pmo_nombre": c.pmo_nombre, "documentos": docs.get(c.id, 0)}})
+        for c in db.scalars(q)]
 
 
 def _usos(db: Session, cid: int | None = None) -> dict[int, str]:
     partes: dict[int, list[str]] = {}
-    for col, uno, varios in ((Caso.cliente_id, "caso", "casos"), (Informe.cliente_id, "informe", "informes")):
+    for col, uno, varios in ((Caso.cliente_id, "caso", "casos"), (Informe.cliente_id, "informe", "informes"),
+                             (DocumentoContrato.cliente_id, "documento de contrato", "documentos de contrato")):
         q = select(col, func.count()).group_by(col)
         for i, n in db.execute(q.where(col == cid) if cid else q):
             partes.setdefault(i, []).append(f"{n} {uno if n == 1 else varios}")
@@ -154,3 +163,97 @@ def guardar_correos(cid: int, datos: CorreosIn, db: Session = Depends(get_db), y
     c.correos_por, c.correos_en = yo.nombre, datetime.now(timezone.utc)
     db.commit()
     return _correos(c)
+
+
+# ------------------------------------------------------------------ contrato y PMO
+CONTRATO_MB = 30
+CONTRATO_EXT = ("pdf", "docx", "xlsx", "png", "jpg", "jpeg")
+TIPOS_DOC = {"CONTRATO": "contrato", "OTROSI": "otrosí", "PRORROGA": "prórroga", "ACTA": "acta", "OTRO": "documento"}
+_CAMPOS = {"numero": "contrato_numero", "inicio": "contrato_inicio", "fin": "contrato_fin",
+           "pmo_nombre": "pmo_nombre", "pmo_correo": "pmo_correo", "pmo_telefono": "pmo_telefono"}
+_ETIQUETAS = {"contrato_numero": "número de contrato", "contrato_inicio": "inicio del contrato", "contrato_fin": "fin del contrato",
+              "pmo_nombre": "PMO", "pmo_correo": "correo del PMO", "pmo_telefono": "teléfono del PMO"}
+
+
+def _vigencia(c: Cliente) -> dict:
+    """Estado del contrato según la fecha de hoy en Colombia."""
+    hoy = datetime.now(ZoneInfo(settings.zona_horaria)).date()
+    if c.contrato_inicio and c.contrato_inicio > hoy:
+        estado = "por_iniciar"
+    elif not c.contrato_fin:
+        estado = None
+    elif c.contrato_fin < hoy:
+        estado = "vencido"
+    elif (c.contrato_fin - hoy).days <= settings.contrato_aviso_dias:
+        estado = "por_vencer"
+    else:
+        estado = "vigente"
+    return {"estado": estado, "dias": (c.contrato_fin - hoy).days if c.contrato_fin else None, "aviso_dias": settings.contrato_aviso_dias}
+
+
+def _contrato(db: Session, c: Cliente) -> ContratoOut:
+    docs = db.scalars(select(DocumentoContrato).where(DocumentoContrato.cliente_id == c.id)
+                      .order_by(DocumentoContrato.fecha.desc().nulls_last(), DocumentoContrato.id.desc())).all()
+    return ContratoOut.model_construct(**{k: getattr(c, col) for k, col in _CAMPOS.items()}, **_vigencia(c),
+                                       documentos=[DocumentoContratoOut.model_validate(d) for d in docs])
+
+
+@router.get("/{cid}/contrato", response_model=ContratoOut)
+def ver_contrato(cid: int, db: Session = Depends(get_db), _=Depends(requiere("contratos.ver"))):
+    return _contrato(db, _cliente(db, cid))
+
+
+@router.put("/{cid}/contrato", response_model=ContratoOut)
+def guardar_contrato(cid: int, datos: ContratoIn, db: Session = Depends(get_db), yo: Usuario = Depends(requiere("clientes.admin"))):
+    c = _cliente(db, cid)
+    cambios = aplicar(c, {_CAMPOS[k]: v for k, v in datos.model_dump().items()}, _ETIQUETAS)
+    if cambios:
+        registrar(db, yo, "editar", f"el contrato del cliente {c.etiqueta}", cambios)
+        db.commit()
+    return _contrato(db, c)
+
+
+@router.post("/{cid}/contrato/documentos", response_model=ContratoOut, status_code=201)
+def subir_documento(cid: int, archivo: UploadFile, tipo: TipoDocContrato = Form(...), fecha: date | None = Form(None),
+                    descripcion: str = Form("", max_length=300), db: Session = Depends(get_db),
+                    yo: Usuario = Depends(requiere("clientes.admin"))):
+    c = _cliente(db, cid)
+    nombre = adjuntos.limpiar_nombre(archivo.filename)
+    if nombre.rpartition(".")[2].lower() not in CONTRATO_EXT:
+        raise HTTPException(422, f"{nombre or 'Archivo sin nombre'}: tipo no permitido. Se aceptan: {', '.join(CONTRATO_EXT)}")
+    try:
+        d = adjuntos.validar(archivo.filename, archivo.file.read(CONTRATO_MB * adjuntos.MB + 1), "CONTRATO", max_mb=CONTRATO_MB)
+    except adjuntos.ErrorAdjunto as e:
+        raise HTTPException(422, str(e))
+    desc = " ".join(descripcion.split()) or None
+    doc = DocumentoContrato(cliente_id=c.id, tipo=tipo, nombre=d["nombre"], descripcion=desc, fecha=fecha, mime=d["mime"],
+                            tamano=d["tamano"], sha256=d["sha256"], contenido=d["contenido"], subido_por=yo.nombre)
+    db.add(doc)
+    registrar(db, yo, "crear", f"un documento del contrato del cliente {c.etiqueta}",
+              f"{TIPOS_DOC[tipo]}: {d['nombre']}" + (f" ({fecha.isoformat()})" if fecha else ""))
+    db.commit()
+    return _contrato(db, c)
+
+
+def _documento(db: Session, cid: int, did: int) -> DocumentoContrato:
+    d = db.get(DocumentoContrato, did)
+    if not d or d.cliente_id != cid:
+        raise HTTPException(404, "Documento no encontrado")
+    return d
+
+
+@router.get("/{cid}/contrato/documentos/{did}")
+def descargar_documento(cid: int, did: int, db: Session = Depends(get_db), _=Depends(requiere("contratos.ver"))):
+    d = _documento(db, cid, did)
+    return Response(d.contenido, media_type=d.mime, headers={
+        "Content-Disposition": f"attachment; filename*=UTF-8''{quote(d.nombre)}",
+        "X-Content-Type-Options": "nosniff", "Content-Security-Policy": "default-src 'none'; sandbox", "Cache-Control": "private, no-store"})
+
+
+@router.delete("/{cid}/contrato/documentos/{did}", response_model=ContratoOut)
+def quitar_documento(cid: int, did: int, db: Session = Depends(get_db), yo: Usuario = Depends(requiere("clientes.admin"))):
+    c, d = _cliente(db, cid), _documento(db, cid, did)
+    registrar(db, yo, "eliminar", f"un documento del contrato del cliente {c.etiqueta}", f"{TIPOS_DOC[d.tipo]}: {d.nombre} (sha256 {d.sha256[:16]})")
+    db.delete(d)
+    db.commit()
+    return _contrato(db, c)
