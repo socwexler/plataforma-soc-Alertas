@@ -81,24 +81,26 @@ Nadie escribe destinatarios al enviar: salen del cliente del caso.
 - Se guardan en la base de datos: entran en el respaldo y lo hacen crecer. No se suben a GLPI.
 - La importación *Reemplazar* se bloquea si hay casos importados con archivos.
 
-## Integración con GLPI 10
+## Integración con GLPI (10 u 11, API «Legacy REST»)
 
 GLPI se usa para que el cliente tenga un número de ticket y para hacerle seguimiento; el detalle del caso vive en la plataforma.
 
 ### Configuración
 
-1. **En GLPI:**
-   - En *Configuración → General → API*, habilite la API REST y el inicio de sesión con token externo.
-   - Cree un *cliente de API*; ese es el `GLPI_APP_TOKEN`.
-   - Cree un usuario de servicio con permiso para crear tickets en las entidades de los clientes.
-   - En su ficha, genere el *Token de API*; ese es el `GLPI_USER_TOKEN`.
-2. **En `.env`:**
-   - Complete `GLPI_URL` (termina en `/apirest.php`), `GLPI_APP_TOKEN` y `GLPI_USER_TOKEN`.
-   - Opcional: `GLPI_CATEGORIA_ID` y `GLPI_ORIGEN_ID`.
-   - Reinicie con `docker compose up -d`.
-3. **En la plataforma:**
-   - En **Clientes**, asigne a cada cliente su **ID de entidad en GLPI**.
-   - En el panel *Integración con GLPI* de esa misma página, use **Probar conexión**.
+1. **En GLPI** (*Setup → General → API*; en GLPI 11, la sección *Legacy API*):
+   - Habilite la API REST (*Enable Legacy REST API*) y el inicio de sesión con token externo.
+   - Cree un *cliente de API* limitado a la IP de la plataforma; su *Application token* es el App-Token.
+   - Cree un usuario de servicio con perfil de técnico (crear, ver y actualizar tickets; seguimientos y soluciones) en las entidades de los clientes, con recursividad, y póngalo como perfil predeterminado.
+   - En su ficha (*Passwords and access keys → API token*), genere el token.
+2. **En la plataforma, *Configuración → GLPI*** (Líder o Administrador): URL de la API (termina en `/apirest.php`; en GLPI 11 también sirve `/api.php/v1`, y entonces llene *URL web para abrir un ticket*), los dos tokens y **Probar GLPI**. También se pueden poner en `.env` (`GLPI_URL`, `GLPI_APP_TOKEN`, `GLPI_USER_TOKEN`); lo de la pantalla tiene prioridad.
+3. **Una entidad de GLPI por cliente**, con su ID en *Clientes → Editar → ID de entidad en GLPI*. Si aún no existen, el script `glpi_entidades` las crea con el nombre de cada cliente activo y anota el ID (las claves se escriben en la terminal y no se guardan; necesita el token de API de un usuario que pueda crear entidades, no el del usuario de servicio):
+
+   ```bash
+   docker compose exec api python -m scripts.glpi_entidades             # solo muestra qué haría
+   docker compose exec api python -m scripts.glpi_entidades --aplicar   # crea y asigna
+   ```
+
+   Opciones: `--codigos ACIVIL,ANSV`, `--padre ID` (entidad madre; 0 = raíz), `--url`, `--sin-verificar`. No modifica ni borra entidades: si ya hay una con el nombre del cliente bajo la misma madre, la usa, y no cambia un ID ya asignado. Cada asignación queda en la auditoría.
 
 ### Funcionamiento
 

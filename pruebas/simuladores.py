@@ -32,6 +32,11 @@ def _item(rel: str) -> dict:
     x = {"id": _id(rel), "name": os.path.basename(rel), "lastModifiedDateTime": mod, "size": st.st_size}
     x["folder" if os.path.isdir(f) else "file"] = {"childCount": len(os.listdir(f))} if os.path.isdir(f) else {"mimeType": "text/csv"}
     return x
+# Entidades de GLPI (scripts/glpi_entidades.py): 0 = raíz; «Cliente Existente» ya está creada
+ENTIDADES: dict[int, dict] = {0: {"id": 0, "name": "Root entity", "entities_id": None},
+                              40: {"id": 40, "name": "Cliente Existente", "entities_id": 0},
+                              41: {"id": 41, "name": "Otra madre", "entities_id": 0},
+                              42: {"id": 42, "name": "Cliente Nieto", "entities_id": 41}}
 # Tickets «del SIEM» en GLPI: /_ticket/<id>/<entidad>/<urgencia>/<estado>/<minutos atrás>/<título>
 TICKETS: dict[int, dict] = {}
 CONTENIDO = ("&lt;p&gt;FortiSIEM: Fuerza bruta en VPN&lt;br&gt;IP origen: 203.0.113.7&lt;/p&gt;"
@@ -59,6 +64,17 @@ class Web(BaseHTTPRequestHandler):
             f = parse_qs(cuerpo.decode())
             ok = f.get("client_id") == ["cid-bueno"] and f.get("client_secret") == ["secreto-bueno"] and f.get("grant_type") == ["client_credentials"]
             return self._r(200, b'{"access_token": "tok-sp", "expires_in": 3600}') if ok else self._r(401, b'{"error": "invalid_client"}')
+        if self.path.endswith("/changeActiveEntities"):
+            return self._r(200, b"true")
+        if self.path.endswith("/Entity"):
+            if self.headers.get("Session-Token") != "s":
+                return self._r(401, b'["ERROR_SESSION_TOKEN_INVALID","sesion"]')
+            e = json.loads(cuerpo)["input"]
+            if any(x["name"] == e["name"] and x["entities_id"] == e["entities_id"] for x in ENTIDADES.values()):
+                return self._r(400, b'["ERROR_GLPI_ADD","duplicada"]')
+            i = max(ENTIDADES) + 1
+            ENTIDADES[i] = {"id": i, "name": e["name"], "entities_id": e["entities_id"], "comment": e.get("comment")}
+            return self._r(201, json.dumps({"id": i, "message": ""}).encode())
         self._r(400 if not ESTADO["glpi"] else 201, b'["ERROR","falla simulada"]' if not ESTADO["glpi"] else b'{"id": 7001}')
 
     def do_GET(self):
@@ -122,6 +138,10 @@ class Web(BaseHTTPRequestHandler):
             return self._r(200, b'{"session_token": "s"}')
         if p.endswith("/getFullSession"):
             return self._r(200, b'{"session": {"glpiname": "soc.api", "glpiactive_entity_name": "Raiz"}}')
+        if urlsplit(p).path.endswith("/Entity"):
+            return self._r(200, json.dumps(list(ENTIDADES.values())).encode())
+        if p == "/_entidades":
+            return self._r(200, json.dumps(ENTIDADES).encode())
         if urlsplit(p).path.endswith("/search/Ticket"):
             q = parse_qs(urlsplit(p).query)
             abiertos = [t for t in sorted(TICKETS) if TICKETS[t]["status"] < 5] if q.get("criteria[0][value]") == ["notold"] else sorted(TICKETS)
