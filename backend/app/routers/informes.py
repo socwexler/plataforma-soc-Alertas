@@ -62,8 +62,10 @@ def _detalle(db: Session, inf: Informe) -> dict:
         "eps_promedio": inf.eps_promedio, "fuentes_integradas": inf.fuentes_integradas,
         "boletines_enviados": inf.boletines_enviados, "boletines": inf.boletines or [], "actividades": inf.actividades or [],
         "textos": inf.textos or {}, "claves_textos": CLAVES, "archivos": inf.archivos or [],
-        "anexos_resumen": {k: ax.resumen({"tipo": k, "datos": v}) for k, v in an.items()
-                           if v and k in ("paises_entrantes", "paises_salientes", "puertos", "ips", "fuentes", "fuentes_noc", "eps")},
+        "anexos_resumen": {**{k: ax.resumen({"tipo": k, "datos": v}) for k, v in an.items()
+                              if v and k in ("paises_entrantes", "paises_salientes", "puertos", "ips", "fuentes", "fuentes_noc")},
+                           # el histórico se guarda como eps_historico (cargado o heredado del informe anterior)
+                           **({"eps": ax.resumen({"tipo": "eps", "datos": an["eps_historico"]})} if an.get("eps_historico") else {})},
         "eps_historico": an.get("eps_historico") or [],
         "eps_contratados": inf.cliente.eps_contratados,
         "metricas": _metricas(db, inf),

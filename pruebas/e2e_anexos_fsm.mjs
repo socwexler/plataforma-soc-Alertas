@@ -60,6 +60,10 @@ ver("columna sin relación: no se reconoce", r.errores.length === 1 && /No se re
 [s, r] = await subir(inf.id, [["fuentes.csv", "Nombre;IP;Tipo;Estado;Envia logs\nfw-1;10.0.0.1;Firewall;Aprobado;Sí\nsrv-1;10.0.0.2;Windows;Aprobado;No\n"], ["eps_hist.csv", "Mes Periodo;Cantidad\nAgosto 2026;1200\nSeptiembre 2026;1300\n"]]);
 ver("formato de la plantilla de fuentes", s === 200 && r.errores.length === 0 && r.resultados[0].tablas[0].resumen === "2 fuentes, 2 tipos; 1 envían logs y 1 no", r?.resultados?.[0]?.tablas);
 ver("histórico de EPS de siempre", r.resultados[1].tablas[0].tipo === "eps" && r.informe.eps_historico?.length === 2, r?.informe?.eps_historico);
+ver("el histórico sale como cargado en la tabla", /^Agosto 2026: 1200(\.0)?, Septiembre 2026: 1300(\.0)?$/.test(r.informe.anexos_resumen.eps || ""), r?.informe?.anexos_resumen);
+const [sh, sig] = await j("/informes", "POST", { cliente_id: cl.id, anio: 2026, mes: 11 });
+const resSig = (await j(`/informes/${sig?.id}`))[1]?.anexos_resumen?.eps || "";
+ver("el informe siguiente hereda el histórico con el EPS de este periodo", sh === 201 && /Septiembre 2026: 1300(\.0)?, Octubre: 600(\.0)?$/.test(resSig), [sh, resSig]);
 
 await j(`/clientes/${cl.id}/estado`, "PATCH", { activo: false });
 console.log(f ? `FALLOS: ${f} de ${n}` : `TODO BIEN: ${n} comprobaciones`);

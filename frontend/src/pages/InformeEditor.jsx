@@ -10,7 +10,9 @@ import { duracion, fechaHora, num } from "../util";
 
 const CRITS = ["Crítica", "Alta", "Media", "Baja"];
 const NOMBRE_ANEXO = { paises_entrantes: "Países entrantes", paises_salientes: "Países salientes", puertos: "Puertos no comunes",
-  ips: "Ataques IPS", fuentes: "Fuentes integradas (SOC)", fuentes_noc: "Fuentes integradas (NOC)", eps: "Histórico de EPS" };
+  ips: "Ataques IPS", fuentes: "Fuentes integradas (SOC)", fuentes_noc: "Fuentes integradas (NOC)", eps_actual: "EPS del periodo", eps: "Histórico de EPS" };
+// El EPS del periodo no es un anexo guardado: es el «Promedio de EPS» de los datos del servicio (lo llena el archivo de una columna)
+const SIN_CARGAR = { eps_actual: "sin cargar (sin el promedio se omite la sección de EPS)" };
 
 async function descargar(ruta, nombre) {
   const r = await fetch(`/api${ruta}`, { headers: { Authorization: `Bearer ${token.get()}` } });
@@ -169,7 +171,7 @@ export default function InformeEditor() {
       <div className="panel">
         <h2>2. Anexos de FortiSIEM</h2>
         <p className="tenue" style={{ marginTop: 0 }}>
-          Cargue los CSV exportados de FortiSIEM (países entrantes y salientes, puertos, ataques IPS, fuentes) o el Excel del informe con sus hojas.
+          Cargue los CSV exportados de FortiSIEM (países entrantes y salientes, puertos, ataques IPS, fuentes, EPS) o el Excel del informe con sus hojas.
           El tipo se reconoce por los encabezados. Un archivo nuevo del mismo tipo reemplaza al anterior.
         </p>
         {editable && (
@@ -190,12 +192,13 @@ export default function InformeEditor() {
           <thead><tr><th>Anexo</th><th>Contenido</th><th></th></tr></thead>
           <tbody>
             {Object.entries(NOMBRE_ANEXO).map(([k, nombre]) => {
-              const r = inf.anexos_resumen[k];
+              const r = k === "eps_actual" ? (inf.eps_promedio != null ? `${num(inf.eps_promedio)} EPS · se puede corregir en «3. Datos del servicio»` : null) : inf.anexos_resumen[k];
+              const vacio = SIN_CARGAR[k] || (k === "eps" && inf.eps_promedio != null ? "sin cargar (la gráfica muestra solo este periodo; los siguientes informes lo heredan)" : "sin cargar (la sección se omite del informe)");
               return (
                 <tr key={k}>
                   <td>{nombre}</td>
-                  <td>{r || <span className="tenue">sin cargar (la sección se omite del informe)</span>}</td>
-                  <td style={{ textAlign: "right" }}>{r && editable && k !== "eps" &&
+                  <td>{r || <span className="tenue">{vacio}</span>}</td>
+                  <td style={{ textAlign: "right" }}>{r && editable && !["eps", "eps_actual"].includes(k) &&
                     <button className="btn chico peligro" onClick={() => accion("quitar", () => api(`/informes/${id}/anexos/${k}`, { metodo: "DELETE" }))}>Quitar</button>}</td>
                 </tr>
               );
