@@ -92,6 +92,17 @@ export default function InformeEditor() {
     try { const r = await fn(); if (r) aplicar(r.informe || r); if (ok) setMsg(ok); } catch (e) { setError(e); }
     setOcupado(null);
   };
+  // envío a SharePoint de los anexos cargados a mano (todos los pendientes o uno)
+  const enviarSp = async (tipos) => {
+    setOcupado("sharepoint"); setError(null); setMsg(null);
+    try {
+      const r = await api(`/informes/${id}/sharepoint/enviar`, { metodo: "POST", datos: tipos ? { tipos } : {} });
+      aplicar(r.informe);
+      if (r.errores.length) setError(new Error(`Enviados: ${r.enviados}. No se enviaron: ${r.errores.join("; ")}`));
+      else setMsg(r.enviados === 1 ? "Se envió 1 anexo a SharePoint." : `Se enviaron ${r.enviados} anexos a SharePoint.`);
+    } catch (e) { setError(e); }
+    setOcupado(null);
+  };
   const datosGuardar = () => ({
     eps_promedio: f.eps_promedio === "" ? null : Number(f.eps_promedio),
     fuentes_integradas: f.fuentes_integradas === "" ? null : Number(f.fuentes_integradas),
@@ -207,6 +218,36 @@ export default function InformeEditor() {
             })}
           </tbody>
         </table>
+        {inf.envio_sharepoint?.length > 0 && (() => {
+          const pendientes = inf.envio_sharepoint.filter((a) => !a.enviado_en).length;
+          const envia = inf.sharepoint && puede("informes.editar");
+          return (
+            <div className="envio-sp">
+              <div className="cabecera" style={{ margin: "18px 0 8px" }}>
+                <div><h3 style={{ margin: 0 }}>Enviar a SharePoint</h3>
+                  <p className="tenue">Los archivos cargados a mano van a la carpeta de su anexo y del cliente, con el nombre del periodo. Si ya hay uno, SharePoint lo reemplaza y guarda la versión anterior.</p></div>
+                {envia && pendientes > 0 && <button className="btn primario" disabled={!!ocupado} onClick={() => enviarSp()}>
+                  {ocupado === "sharepoint" ? "Enviando…" : `Enviar ${pendientes === 1 ? "1 anexo" : `${pendientes} anexos`} a SharePoint`}</button>}
+              </div>
+              {!inf.sharepoint && <p className="tenue">Para enviarlos, active SharePoint en Configuración → SharePoint.</p>}
+              <div className="tabla-scroll"><table className="tabla">
+                <thead><tr><th>Anexo</th><th>Archivo cargado</th><th>En SharePoint</th><th>Estado</th><th></th></tr></thead>
+                <tbody>{inf.envio_sharepoint.map((a) => (
+                  <tr key={a.tipo}>
+                    <td>{a.nombre_tipo}</td>
+                    <td>{a.archivo}<div className="tenue" style={{ fontSize: 12 }}>{Math.max(1, Math.round(a.tamano / 1024))} KB · {a.subido_por}</div></td>
+                    <td className="mono" style={{ overflowWrap: "anywhere" }}>{a.ruta || a.destino}</td>
+                    <td>{a.enviado_en
+                      ? <><span className="badge est-CON_RETRO">Enviado</span><div className="tenue" style={{ fontSize: 12 }}>{fechaHora(a.enviado_en)} · {a.enviado_por}</div></>
+                      : a.error ? <><span className="badge crit-Alta">No se envió</span><div className="tenue" style={{ fontSize: 12 }}>{a.error}</div></>
+                        : <span className="badge etq">Pendiente</span>}</td>
+                    <td style={{ textAlign: "right" }}>{envia && a.enviado_en && <button className="btn chico" disabled={!!ocupado} onClick={() => enviarSp([a.tipo])}>Reenviar</button>}</td>
+                  </tr>
+                ))}</tbody>
+              </table></div>
+            </div>
+          );
+        })()}
       </div>
 
       <div className="panel">

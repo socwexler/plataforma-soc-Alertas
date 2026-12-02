@@ -1,13 +1,14 @@
 """Informes mensuales por cliente: datos, anexos de FortiSIEM, textos y descarga en PDF/PPTX."""
+import hashlib
 import re
-from datetime import date, datetime
+from datetime import date, datetime, timezone
 from typing import Literal
 from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, HTTPException, UploadFile
 from fastapi.responses import HTMLResponse, Response
 from pydantic import BaseModel, Field
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 from sqlalchemy.orm.attributes import flag_modified
 
@@ -22,7 +23,7 @@ from ..informes.contenido import armar
 from ..informes.convertidor import ErrorConversion
 from ..informes.periodos import etiqueta, nombre_informe, periodo
 from ..informes.textos import CLAVES, generar
-from ..models import Cliente, ImagenInforme, Informe, Usuario
+from ..models import AnexoArchivo, Cliente, ImagenInforme, Informe, Usuario
 from ..security import requiere
 
 router = APIRouter(prefix="/api/informes", tags=["informes"])
@@ -68,8 +69,78 @@ def _detalle(db: Session, inf: Informe) -> dict:
                            **({"eps": ax.resumen({"tipo": "eps", "datos": an["eps_historico"]})} if an.get("eps_historico") else {})},
         "eps_historico": an.get("eps_historico") or [],
         "eps_contratados": inf.cliente.eps_contratados,
+        "envio_sharepoint": _envios(db, inf),
         "metricas": _metricas(db, inf),
     }
+
+
+# ------------------------------------------------------------------ envío de los anexos a SharePoint
+def _tipo_envio(leidos: list[dict]) -> str | None:
+    """Carpeta de SharePoint de un archivo cargado; None si trae varios anexos (el Excel del informe) o ninguno de ellos."""
+    tipos = set()
+    for t in leidos:
+        k = t["tipo"]
+        if k == "eps_actual":
+            k = "eps"
+        elif k == "fuentes" and "noc" in t["origen"].lower():
+            k = "fuentes_noc"
+        if k in sharepoint.TIPOS or k == "fuentes_noc":
+            tipos.add(k)
+    return tipos.pop() if len(tipos) == 1 else None
+
+
+def _guardar_original(db: Session, inf: Informe, archivo: str, contenido: bytes, leidos: list[dict], yo: Usuario) -> str | None:
+    tipo = _tipo_envio(leidos)
+    if not tipo:
+        return None
+    db.execute(delete(AnexoArchivo).where(AnexoArchivo.informe_id == inf.id, AnexoArchivo.tipo == tipo))
+    db.add(AnexoArchivo(informe_id=inf.id, tipo=tipo, nombre=(archivo or "anexo.csv")[:260], tamano=len(contenido),
+                        sha256=hashlib.sha256(contenido).hexdigest(), contenido=contenido, subido_por=yo.nombre))
+    return tipo
+
+
+def _envios(db: Session, inf: Informe) -> list[dict]:
+    filas = db.scalars(select(AnexoArchivo).where(AnexoArchivo.informe_id == inf.id).order_by(AnexoArchivo.tipo)).all()
+    nombres = {**{t: n for t, (n, _) in sharepoint.TIPOS.items()}, "fuentes_noc": "Fuentes integradas (NOC)"}
+    return [{"tipo": a.tipo, "nombre_tipo": nombres.get(a.tipo, a.tipo), "archivo": a.nombre, "tamano": a.tamano,
+             "subido_por": a.subido_por, "creado_en": a.creado_en,
+             "destino": sharepoint.nombre_envio(inf.cliente, inf.periodo_inicio, a.tipo, a.nombre),
+             "enviado_en": a.enviado_en, "enviado_por": a.enviado_por, "ruta": a.ruta, "error": a.error} for a in filas]
+
+
+class Envio(BaseModel):
+    tipos: list[Literal["eps", "fuentes", "fuentes_noc", "paises_entrantes", "paises_salientes", "puertos", "ips"]] | None = None
+
+
+@router.post("/{iid}/sharepoint/enviar")
+def sharepoint_enviar(iid: int, datos: Envio, db: Session = Depends(get_db), yo: Usuario = Depends(requiere("informes.editar"))):
+    """Envía a SharePoint los anexos cargados a mano (todos los pendientes o los pedidos). Si ya existe el archivo del mes,
+    SharePoint lo reemplaza y guarda la versión anterior. También con el informe final: no cambia el informe."""
+    inf = _obtener(db, iid)
+    if not sharepoint.activo():
+        raise HTTPException(400, "La integración con SharePoint no está activada (Configuración → SharePoint)")
+    q = select(AnexoArchivo).where(AnexoArchivo.informe_id == inf.id)
+    q = q.where(AnexoArchivo.tipo.in_(datos.tipos)) if datos.tipos else q.where(AnexoArchivo.enviado_en.is_(None))
+    lista = db.scalars(q.order_by(AnexoArchivo.tipo)).all()
+    if not lista:
+        raise HTTPException(422, "No hay anexos por enviar: cargue los archivos en el informe")
+    try:
+        res = sharepoint.enviar(inf.cliente, inf.periodo_inicio, [(a.tipo, a.nombre, a.contenido) for a in lista])
+    except sharepoint.ErrorSP as e:
+        raise HTTPException(502, str(e))
+    ahora = datetime.now(timezone.utc)
+    for a, r in zip(lista, res):
+        if r["error"]:
+            a.error = r["error"]
+        else:
+            a.enviado_en, a.enviado_por, a.ruta, a.error = ahora, yo.nombre, r["ruta"], None
+    enviados = [r["ruta"] for r in res if not r["error"]]
+    if enviados:
+        registrar(db, yo, "enviar", f"anexos del informe {inf.cliente.codigo} {nombre_informe(inf.periodo_inicio)} a SharePoint",
+                  "; ".join(enviados))
+    db.commit()
+    return {"enviados": len(enviados), "errores": [f"{a.nombre}: {r['error']}" for a, r in zip(lista, res) if r["error"]],
+            "informe": _detalle(db, inf)}
 
 
 def _nombre_archivo(inf: Informe, ext: str) -> str:
@@ -239,7 +310,9 @@ async def cargar_anexos(iid: int, archivos: list[UploadFile], db: Session = Depe
         except ax.ErrorAnexo as e:
             errores.append(str(e))
             continue
-        resultados.append(_aplicar_anexo(inf, a.filename, leidos, yo))
+        tipo_sp = _guardar_original(db, inf, a.filename, contenido, leidos, yo)
+        resultados.append(_aplicar_anexo(inf, a.filename, leidos, yo,
+                                         **({} if tipo_sp else {"sharepoint": "no se envía: trae varios anexos o ninguno de las carpetas"})))
     db.commit()
     return {"resultados": resultados, "errores": errores, "informe": _detalle(db, inf)}
 
@@ -318,6 +391,9 @@ def sharepoint_traer(iid: int, datos: TraerSP, db: Session = Depends(get_db), yo
             errores.append(f"{nombre_tipo}: {b['archivo']} se reconoció como {hallado}, no como {nombre_tipo}{nota}; no se cargó")
             continue
         mod = b["modificado"].astimezone(TZ).isoformat(timespec="minutes") if b["modificado"] else None
+        tipo_sp = _tipo_envio(leidos)
+        if tipo_sp:
+            db.execute(delete(AnexoArchivo).where(AnexoArchivo.informe_id == inf.id, AnexoArchivo.tipo == tipo_sp))
         resultados.append(_aplicar_anexo(inf, b["archivo"], leidos, yo, origen="SharePoint", ruta=b["ruta"], modificado=mod))
     db.commit()
     return {"resultados": resultados, "errores": errores, "informe": _detalle(db, inf)}
@@ -330,6 +406,7 @@ def quitar_anexo(iid: int, tipo: str, db: Session = Depends(get_db), _=Depends(r
     anexos = dict(inf.anexos or {})
     anexos.pop(tipo, None)
     inf.anexos = anexos
+    db.execute(delete(AnexoArchivo).where(AnexoArchivo.informe_id == inf.id, AnexoArchivo.tipo == tipo))   # en SharePoint no se borra
     db.commit()
     return _detalle(db, inf)
 

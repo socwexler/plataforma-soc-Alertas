@@ -110,7 +110,7 @@ await put({ sharepoint_carpeta_ips: "15" });
 // informe final
 await j(A, `/informes/${i2.id}/estado`, "POST", { estado: "FINAL" });
 ver("final no se modifica", (await j(T.N2, `/informes/${i2.id}/sharepoint`))[0] === 409 && (await j(T.N2, `/informes/${i2.id}/sharepoint`, "POST", { archivos: [{ tipo: "eps", nombre: "x" }] }))[0] === 409);
-ver("solo lectura en el contenedor", py("import os;print(os.access('/sharepoint', os.W_OK))") === "False");
+ver("la carpeta admite escritura (solo para «Enviar a SharePoint»)", py("import os;print(os.access('/sharepoint', os.W_OK))") === "True");
 
 // ---------- Microsoft Graph (simulador sobre la misma carpeta)
 const G = { sharepoint_modo: "graph", sharepoint_sitio: "https://empresa.sharepoint.com/sites/SOC", sharepoint_tenant: "tenant-prueba", sharepoint_cliente_id: "cid-bueno",

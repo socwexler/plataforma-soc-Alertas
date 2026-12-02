@@ -238,9 +238,13 @@ En el menú **Informes**: elija el cliente y el periodo, y pulse **Crear informe
 
 Las secciones sin datos (por ejemplo, sin anexo de IPS) se omiten del informe, y la numeración se ajusta sola.
 
-### Anexos desde SharePoint
+### Anexos y SharePoint
 
-En el editor del informe, **Traer de SharePoint** busca los anexos del cliente y los carga igual que si se subieran a mano. **Solo lee**: no escribe ni borra nada en SharePoint.
+Dos vías, en el editor del informe:
+
+- **Traer de SharePoint** busca los anexos del cliente y los carga igual que si se subieran a mano.
+- **Enviar a SharePoint** (decisión del 2026-12-02): los anexos que se cargan a mano quedan guardados tal como llegaron (el último de cada anexo) y el botón los envía a `<carpeta del anexo>/<carpeta del cliente>/CODIGO_AAAA-MM.csv` (las fuentes NOC con `_NOC`). Si la carpeta del cliente no existe, se crea; si el archivo del mes ya existe, se **reemplaza** y SharePoint guarda la versión anterior. Cada anexo muestra *Pendiente*, *Enviado* (fecha, quién y ruta) o el error, y se puede reenviar. Funciona también con el informe final. Queda en el registro de cambios.
+- Lo que no corresponde a una carpeta (el Excel del informe con varias hojas, los boletines) no se envía. Lo traído de SharePoint no se vuelve a enviar. Quitar un anexo del informe **no borra nada** en SharePoint: la plataforma nunca borra allá.
 
 - **Estructura:** `<carpeta base>/<carpeta del anexo>/<carpeta del cliente>/<archivos>`. La carpeta del anexo se reconoce por su número (`04` EPS, `07` fuentes, `10` países entrantes, `12` países salientes, `14` puertos, `15` IPS) o por su nombre completo. Ambos se cambian en *Configuración → SharePoint*. La carpeta del cliente es su código, o la *Carpeta en SharePoint* de su ficha (p. ej. si en SharePoint se llama distinto).
 - **Nombre de los archivos:** `CODIGO_AAAA-MM.csv` (o `.xlsx`), con el **mes en que empieza el periodo**; para las fuentes NOC, `CODIGO_AAAA-MM_NOC.csv`. Esos se marcan solos. Si no siguen el nombre, se ven todos los archivos de la carpeta para elegir.
@@ -251,8 +255,8 @@ Dos orígenes, en *Configuración → SharePoint*:
 
 | Origen | Cómo |
 |---|---|
-| **Carpeta sincronizada** | La carpeta de SharePoint sincronizada con OneDrive en el equipo se monta en `/sharepoint`, solo lectura. En el `.env`: `SHAREPOINT_CARPETA_LOCAL="C:\ruta\a\la\carpeta"` y `docker compose up -d`. En *Carpeta base*, la subcarpeta si hace falta. Sirve en el equipo que tiene OneDrive, no en el servidor Linux. |
-| **Microsoft Graph** | TI registra una aplicación en Entra ID con el permiso de aplicación **Sites.Selected**, da consentimiento de administrador y le concede **lectura** sobre el sitio. En la pantalla van el sitio (`https://empresa.sharepoint.com/sites/...`), el tenant, el client ID y el secreto (se guarda cifrado), la biblioteca si no es *Documentos* y la carpeta base. El servidor necesita salida a `login.microsoftonline.com`, `graph.microsoft.com` y `*.sharepoint.com`. |
+| **Carpeta sincronizada** | La carpeta de SharePoint sincronizada con OneDrive en el equipo se monta en `/sharepoint` (con escritura, solo para el envío). En el `.env`: `SHAREPOINT_CARPETA_LOCAL="C:\ruta\a\la\carpeta"` y `docker compose up -d`. En *Carpeta base*, la subcarpeta si hace falta. Sirve en el equipo que tiene OneDrive, no en el servidor Linux. |
+| **Microsoft Graph** | TI registra una aplicación en Entra ID con el permiso de aplicación **Sites.Selected**, da consentimiento de administrador y le concede el rol **write** sobre el sitio (para traer y enviar; con solo **read** se puede traer, pero el envío avisa que falta el permiso). En la pantalla van el sitio (`https://empresa.sharepoint.com/sites/...`), el tenant, el client ID y el secreto (se guarda cifrado), la biblioteca si no es *Documentos* y la carpeta base. El servidor necesita salida a `login.microsoftonline.com`, `graph.microsoft.com` y `*.sharepoint.com`. |
 
 **Probar SharePoint** revisa la conexión, las 6 carpetas y qué clientes no tienen subcarpeta.
 

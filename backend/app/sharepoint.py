@@ -8,6 +8,7 @@ Dos orígenes con la misma interfaz:
 - carpeta: la carpeta de SharePoint sincronizada con OneDrive y montada en /sharepoint (solo lectura).
 - graph: Microsoft Graph con una aplicación de Entra ID (Sites.Selected, solo lectura).
 """
+import os
 import re
 import threading
 import time
@@ -94,6 +95,21 @@ class Carpeta:
                                datetime.fromtimestamp(int(st.st_mtime), timezone.utc), "/".join([*partes, x.name])))
         return salida
 
+    def crear_carpeta(self, partes: list[str], nombre: str):
+        self._ruta([*partes, nombre]).mkdir(exist_ok=True)
+
+    def escribir(self, partes: list[str], nombre: str, contenido: bytes) -> str:
+        """Reemplaza el archivo si existe (OneDrive guarda la versión anterior). Se escribe aparte y se renombra."""
+        destino = self._ruta([*partes, nombre])
+        temporal = destino.with_name(f"~$soc-{nombre}")   # OneDrive no sincroniza los ~$
+        try:
+            temporal.write_bytes(contenido)
+            os.replace(temporal, destino)
+        except OSError as e:
+            temporal.unlink(missing_ok=True)
+            raise ErrorSP(f"No se pudo escribir en la carpeta sincronizada: {e.strerror or e}") from e
+        return "/".join([*partes, nombre])
+
     def leer(self, item: Item) -> bytes:
         p = self._ruta(_partes(item.ref))
         if p.stat().st_size > MAX_BYTES:
@@ -164,7 +180,7 @@ class Graph:
         if r.status_code == 404:
             return {}
         if r.status_code in (401, 403):
-            raise ErrorSP("Microsoft Graph negó el acceso: la aplicación necesita permiso de lectura sobre el sitio (Sites.Selected)")
+            raise ErrorSP("Microsoft Graph negó el acceso: la aplicación necesita permiso sobre el sitio (Sites.Selected)")
         if r.status_code >= 400:
             raise ErrorSP(f"Microsoft Graph respondió {r.status_code}")
         return r.json()
@@ -183,6 +199,33 @@ class Graph:
             if not url:
                 break
         return salida
+
+    def _ruta_drive(self, partes: list[str]) -> str:
+        return "/".join([*_partes(settings.sharepoint_ruta), *partes])
+
+    def _escribir(self, metodo: str, url: str, **kw) -> httpx.Response:
+        try:
+            r = self.http.request(metodo, url, **kw)
+        except httpx.HTTPError as e:
+            raise ErrorSP(f"No se pudo conectar con Microsoft Graph: {e}") from e
+        if r.status_code in (401, 403):
+            raise ErrorSP("Microsoft Graph no dejó escribir: la aplicación necesita el rol «write» sobre el sitio (Sites.Selected)")
+        return r
+
+    def crear_carpeta(self, partes: list[str], nombre: str):
+        url = f"{self.base}/drives/{self.drive}/root:/{quote(self._ruta_drive(partes))}:/children"
+        r = self._escribir("POST", url, json={"name": nombre, "folder": {}, "@microsoft.graph.conflictBehavior": "fail"})
+        if r.status_code not in (200, 201, 409):   # 409: ya existe
+            raise ErrorSP(f"No se pudo crear la carpeta {nombre} en SharePoint ({r.status_code})")
+
+    def escribir(self, partes: list[str], nombre: str, contenido: bytes) -> str:
+        """Subida simple (hasta 250 MB); si existe, SharePoint lo reemplaza y guarda la versión anterior."""
+        ruta = self._ruta_drive([*partes, nombre])
+        url = f"{self.base}/drives/{self.drive}/root:/{quote(ruta)}:/content"
+        r = self._escribir("PUT", url, content=contenido, headers={"Content-Type": "application/octet-stream"})
+        if r.status_code not in (200, 201):
+            raise ErrorSP(f"SharePoint no guardó {nombre} ({r.status_code})")
+        return "/".join([*partes, nombre])
 
     def leer(self, item: Item) -> bytes:
         if (item.tamano or 0) > MAX_BYTES:
@@ -310,6 +353,36 @@ def traer(cliente: Cliente, pedidos: list[tuple[str, str]]) -> list[dict]:
                 r["ruta"] = f"{ct.nombre}/{sub}/{item.nombre}"
                 r["modificado"] = item.modificado
                 r["contenido"] = f.leer(item)
+            except ErrorSP as e:
+                r["error"] = str(e)
+            salida.append(r)
+    return salida
+
+
+def nombre_envio(cliente: Cliente, inicio: date, tipo: str, original: str) -> str:
+    """CODIGO_AAAA-MM.ext (mes en que empieza el periodo); las fuentes NOC llevan _NOC. Es lo que «Traer» propone."""
+    ext = os.path.splitext(original)[1].lower()
+    ext = ext if ext in EXTENSIONES else ".csv"
+    return f"{cliente.codigo}_{inicio.year}-{inicio.month:02d}{'_NOC' if tipo == 'fuentes_noc' else ''}{ext}"
+
+
+def enviar(cliente: Cliente, inicio: date, archivos: list[tuple[str, str, bytes]]) -> list[dict]:
+    """Envía [(tipo, nombre original, contenido)] a <carpeta del anexo>/<carpeta del cliente>/CODIGO_AAAA-MM.
+    Solo escribe ahí: crea la subcarpeta del cliente si falta y reemplaza el archivo del mes. Nunca borra."""
+    salida = []
+    with abrir() as f:
+        raiz = f.hijos([])
+        for tipo, original, contenido in archivos:
+            r = {"tipo": tipo, "ruta": None, "error": None}
+            try:
+                ct = _carpeta_tipo(raiz, "fuentes" if tipo == "fuentes_noc" else tipo)
+                nombres = nombres_cliente(cliente)
+                sub = next((x.nombre for x in f.hijos([ct.nombre]) if x.carpeta
+                            and any(x.nombre.strip().lower() == n.lower() for n in nombres)), None)
+                if sub is None:
+                    sub = nombres[0]   # la carpeta de la ficha del cliente o su código
+                    f.crear_carpeta([ct.nombre], sub)
+                r["ruta"] = f.escribir([ct.nombre, sub], nombre_envio(cliente, inicio, tipo, original), contenido)
             except ErrorSP as e:
                 r["error"] = str(e)
             salida.append(r)

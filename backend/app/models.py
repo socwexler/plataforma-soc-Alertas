@@ -361,6 +361,31 @@ class ImagenInforme(Base):
     contenido: Mapped[bytes] = mapped_column(LargeBinary, deferred=True)
 
 
+TIPOS_ANEXO_ARCHIVO = ("eps", "fuentes", "fuentes_noc", "paises_entrantes", "paises_salientes", "puertos", "ips")
+
+
+class AnexoArchivo(Base):
+    """Último archivo cargado a mano de cada anexo del informe, tal como llegó: es el que se envía a SharePoint
+    (carpeta del anexo y del cliente, CODIGO_AAAA-MM). Los traídos de SharePoint no se guardan: ya están allá."""
+    __tablename__ = "informe_anexos_archivo"
+    __table_args__ = (CheckConstraint(_in("tipo", TIPOS_ANEXO_ARCHIVO), name="ck_anexo_archivo_tipo"),
+                      UniqueConstraint("informe_id", "tipo", name="uq_anexo_archivo_informe_tipo"))
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    informe_id: Mapped[int] = mapped_column(ForeignKey("informes.id", ondelete="CASCADE"))
+    tipo: Mapped[str] = mapped_column(String(20))
+    nombre: Mapped[str] = mapped_column(String(260))
+    tamano: Mapped[int] = mapped_column(Integer)
+    sha256: Mapped[str] = mapped_column(String(64))
+    contenido: Mapped[bytes] = mapped_column(LargeBinary, deferred=True)
+    subido_por: Mapped[str] = mapped_column(String(120))
+    creado_en: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    enviado_en: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    enviado_por: Mapped[str | None] = mapped_column(String(120))
+    ruta: Mapped[str | None] = mapped_column(String(600))           # dónde quedó en SharePoint
+    error: Mapped[str | None] = mapped_column(Text)                  # último intento fallido
+
+
 class Configuracion(Base):
     """Parámetros cambiados desde la pantalla. Los secretos van cifrados (ver configuracion.py)."""
     __tablename__ = "configuracion"

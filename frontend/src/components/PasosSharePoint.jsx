@@ -5,15 +5,15 @@ import { copiarTexto } from "../util";
 
 const LINEA_ENV = 'SHAREPOINT_CARPETA_LOCAL="C:\\Users\\<usuario>\\OneDrive - <empresa>\\<carpeta de SharePoint>"';
 const COMANDO = "docker compose up -d";
-const SOLICITUD_TI = `Solicitud para TI: acceso de solo lectura de la Plataforma SOC a SharePoint
+const SOLICITUD_TI = `Solicitud para TI: acceso de la Plataforma SOC a SharePoint (leer y enviar los anexos del informe)
 
-1. Registrar una aplicación en Microsoft Entra ID (p. ej. «Plataforma SOC - lectura SharePoint»).
+1. Registrar una aplicación en Microsoft Entra ID (p. ej. «Plataforma SOC - SharePoint»).
 2. Darle el permiso de aplicación de Microsoft Graph «Sites.Selected» y el consentimiento de administrador.
-3. Conceder a esa aplicación el rol «read» solo sobre el sitio de SharePoint del SOC (no sobre todos los sitios).
+3. Conceder a esa aplicación el rol «write» solo sobre el sitio de SharePoint del SOC (no sobre todos los sitios). La plataforma lee los anexos y envía los que se cargan en ella; nunca borra.
 4. Crear un secreto de cliente y entregar por un canal seguro: ID del inquilino (tenant), ID de la aplicación (client ID) y el secreto, con su fecha de vencimiento.
 5. Permitir que el servidor de la plataforma salga por HTTPS a login.microsoftonline.com, graph.microsoft.com y *.sharepoint.com.
 
-La plataforma solo lee los archivos; no escribe ni borra nada en SharePoint.`;
+La plataforma lee los anexos y escribe solo los que se envían desde un informe, en la carpeta de su anexo y del cliente; no borra nada en SharePoint.`;
 
 function Paso({ ok, children }) {
   return (
@@ -63,7 +63,7 @@ export default function PasosSharePoint({ version }) {
         <summary><b>Opción B · Microsoft Graph</b>{enUso("graph")} <span className="tenue">para el servidor</span></summary>
         <ol className="pasos">
           <Paso ok={graphListo || undefined}>
-            TI registra una aplicación en Entra ID con permiso <b>Sites.Selected</b> de solo lectura sobre el sitio del SOC y entrega el tenant, el client ID y el secreto.
+            TI registra una aplicación en Entra ID con permiso <b>Sites.Selected</b> y rol <b>write</b> sobre el sitio del SOC (lee los anexos y envía los cargados en la plataforma; nunca borra) y entrega el tenant, el client ID y el secreto.
             <div className="acciones" style={{ marginTop: 6 }}><Copiar texto={SOLICITUD_TI} etiqueta="Copiar la solicitud para TI" /></div>
           </Paso>
           <Paso>El servidor debe poder salir por HTTPS a <code>login.microsoftonline.com</code>, <code>graph.microsoft.com</code> y <code>*.sharepoint.com</code>.</Paso>

@@ -14,7 +14,7 @@ const INTRO = {
   avisos: "Correos automáticos solo para el equipo de Wexler: casos por revisar, devueltos y fallas de GLPI. Llevan número, cliente, alerta y criticidad, sin el detalle del caso.",
   glpi: "Integración de tickets con GLPI 10 u 11 (API «Legacy»). El estado del ticket sigue al del caso según lo que elija abajo.",
   fortisiem: "Guarda y prueba la conexión. Por ahora los anexos se siguen cargando por archivo en cada informe.",
-  sharepoint: "Anexos del informe desde las carpetas de SharePoint, solo lectura. «Carpeta sincronizada» lee la carpeta de OneDrive montada en el equipo (SHAREPOINT_CARPETA_LOCAL en el .env); «Microsoft Graph» necesita una aplicación de Entra ID con Sites.Selected de lectura sobre el sitio.",
+  sharepoint: "Anexos del informe en las carpetas de SharePoint: se traen de allá o se envían los cargados en el informe (nunca se borra nada). «Carpeta sincronizada» usa la carpeta de OneDrive montada en el equipo (SHAREPOINT_CARPETA_LOCAL en el .env); «Microsoft Graph» necesita una aplicación de Entra ID con Sites.Selected y rol write sobre el sitio.",
 };
 
 function Entrada({ c, valor, onCambio, borrar, onBorrar }) {

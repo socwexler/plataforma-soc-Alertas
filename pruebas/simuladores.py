@@ -15,7 +15,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 CORREOS: list[dict] = []
 PETICIONES: list[dict] = []
-ESTADO = {"smtp": True, "glpi": True, "ajeno": False, "rechazo": False}   # rechazo: GLPI no acepta pasar a Aprobación (10)
+ESTADO = {"smtp": True, "glpi": True, "ajeno": False, "rechazo": False, "sp_lectura": False}   # sp_lectura: Graph sin rol write   # rechazo: GLPI no acepta pasar a Aprobación (10)
 SP = "/sp"   # carpeta de SharePoint de prueba (la misma que se monta en la plataforma)
 
 
@@ -44,6 +44,14 @@ TICKETS: dict[int, dict] = {}
 # Tickets que crea la plataforma (siempre el 7001), documentos subidos y vínculos
 PROPIOS: dict[int, dict] = {}
 DOCUMENTOS: dict[int, dict] = {}
+# Envío a SharePoint por Graph: archivos subidos (ruta -> datos) y carpetas creadas (la carpeta /sp es de solo lectura)
+SUBIDOS: dict[str, dict] = {}
+CARPETAS_SP: set[str] = set()
+RAIZ_GRAPH = "/v1.0/drives/drive1/root:/"
+
+
+def _existe_sp(ruta: str) -> bool:
+    return ruta in CARPETAS_SP or os.path.isdir(os.path.join(SP, ruta))
 CONTENIDO = ("&lt;p&gt;FortiSIEM: Fuerza bruta en VPN&lt;br&gt;IP origen: 203.0.113.7&lt;/p&gt;"
              "&lt;table&gt;&lt;tr&gt;&lt;td&gt;Usuario&lt;/td&gt;&lt;td&gt;jperez&lt;/td&gt;&lt;/tr&gt;&lt;/table&gt;"
              "&lt;script&gt;alert(1)&lt;/script&gt;&lt;p&gt;Acción: &amp;quot;Permitida&amp;quot;&lt;/p&gt;")
@@ -69,6 +77,19 @@ class Web(BaseHTTPRequestHandler):
             f = parse_qs(cuerpo.decode())
             ok = f.get("client_id") == ["cid-bueno"] and f.get("client_secret") == ["secreto-bueno"] and f.get("grant_type") == ["client_credentials"]
             return self._r(200, b'{"access_token": "tok-sp", "expires_in": 3600}') if ok else self._r(401, b'{"error": "invalid_client"}')
+        if self.path.startswith(RAIZ_GRAPH) and self.path.endswith(":/children"):   # crear carpeta en SharePoint
+            if self.headers.get("Authorization") != "Bearer tok-sp":
+                return self._r(401)
+            if ESTADO["sp_lectura"]:
+                return self._r(403, b'{"error": {"code": "accessDenied"}}')
+            padre = unquote(self.path[len(RAIZ_GRAPH):-len(":/children")])
+            nueva = f"{padre}/{json.loads(cuerpo)['name']}"
+            if not _existe_sp(padre):
+                return self._r(404)
+            if _existe_sp(nueva):
+                return self._r(409, b'{"error": {"code": "nameAlreadyExists"}}')
+            CARPETAS_SP.add(nueva)
+            return self._r(201, json.dumps({"name": nueva, "folder": {}}).encode())
         if self.path.endswith("/changeActiveEntities"):
             return self._r(200, b"true")
         if self.path.endswith("/Entity"):
@@ -98,7 +119,20 @@ class Web(BaseHTTPRequestHandler):
 
     def do_PUT(self):
         cuerpo = self.rfile.read(int(self.headers.get("Content-Length") or 0))
-        PETICIONES.append({"ruta": self.path, "metodo": "PUT", "cuerpo": cuerpo.decode("utf-8", "replace")})
+        PETICIONES.append({"ruta": self.path, "metodo": "PUT", "cuerpo": cuerpo.decode("utf-8", "replace")[:2000],
+                           "auth": self.headers.get("Authorization")})
+        if self.path.startswith(RAIZ_GRAPH) and self.path.endswith(":/content"):   # subir o reemplazar un archivo
+            if self.headers.get("Authorization") != "Bearer tok-sp":
+                return self._r(401)
+            if ESTADO["sp_lectura"]:
+                return self._r(403, b'{"error": {"code": "accessDenied"}}')
+            ruta = unquote(self.path[len(RAIZ_GRAPH):-len(":/content")])
+            if not _existe_sp(os.path.dirname(ruta)):
+                return self._r(404, b'{"error": {"code": "itemNotFound"}}')
+            nuevo = ruta not in SUBIDOS
+            SUBIDOS[ruta] = {"tamano": len(cuerpo), "veces": SUBIDOS.get(ruta, {}).get("veces", 0) + 1,
+                             "texto": cuerpo.decode("utf-8", "replace")[:500]}
+            return self._r(201 if nuevo else 200, json.dumps({"name": os.path.basename(ruta)}).encode())
         tid, e = int(self.path.rsplit("/", 1)[-1]), json.loads(cuerpo)["input"]
         if not ESTADO["glpi"]:
             return self._r(400, b'["ERROR","falla simulada"]')
@@ -172,6 +206,8 @@ class Web(BaseHTTPRequestHandler):
             return self._r(200, b'{"session": {"glpiname": "soc.api", "glpiactive_entity_name": "Raiz"}}')
         if urlsplit(p).path.endswith("/Entity"):
             return self._r(200, json.dumps(list(ENTIDADES.values())).encode())
+        if p == "/_subidos":
+            return self._r(200, json.dumps({"archivos": SUBIDOS, "carpetas": sorted(CARPETAS_SP)}).encode())
         if p == "/_glpi":
             return self._r(200, json.dumps({"propios": PROPIOS, "documentos": DOCUMENTOS, "tickets": TICKETS}).encode())
         if p == "/_entidades":
