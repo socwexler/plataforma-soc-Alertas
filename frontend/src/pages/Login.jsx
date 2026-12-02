@@ -1,53 +1,35 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useAuth } from "../auth";
-import Isotipo from "../components/Isotipo";
 import { fiestaPatria } from "../components/Avatar";
+import logo from "../assets/wexler-horizontal.svg";
 import bandera from "../assets/avatar/ingreso/bandera.webp";
 import brazos from "../assets/avatar/ingreso/brazos.webp";
 import espalda from "../assets/avatar/ingreso/espalda.webp";
 import senala from "../assets/avatar/ingreso/senala.webp";
 import trabajo from "../assets/avatar/ingreso/trabajo.webp";
+import deteccion from "../assets/fondos/deteccion.jpg";
+import informes from "../assets/fondos/informes.jpg";
+import inteligencia from "../assets/fondos/inteligencia.jpg";
+import monitoreo from "../assets/fondos/monitoreo.jpg";
+import respuesta from "../assets/fondos/respuesta.jpg";
 import "../login.css";
 
-// Mismo diseño del ingreso de CYWEX (vulnerabilidades). Las cuentas las crea el administrador: no hay registro.
+// Ingreso con la línea gráfica de las presentaciones: fondos que cambian solos y el avatar de Wexler al lado.
+// Las cuentas las crea el administrador: no hay registro.
 const RECORDADO = "soc_usuario";
 const leer = () => { try { return localStorage.getItem(RECORDADO) || ""; } catch { return ""; } };
 const recordar = (u) => { try { if (u) localStorage.setItem(RECORDADO, u); else localStorage.removeItem(RECORDADO); } catch { /* sin almacenamiento */ } };
 
-const Icono = ({ children }) => (
-  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{children}</svg>
-);
+const CADA = 7000;   // milisegundos por fondo
+const FONDOS = [
+  { src: monitoreo, titulo: "Monitoreo 7x24", texto: "Vigilamos su infraestructura todos los días, a toda hora." },
+  { src: deteccion, titulo: "Detección temprana", texto: "Correlación de eventos en FortiSIEM para actuar antes del impacto." },
+  { src: respuesta, titulo: "Respuesta oportuna", texto: "Escalamiento al cliente dentro del SLA, con evidencias y recomendaciones." },
+  { src: inteligencia, titulo: "Inteligencia de amenazas", texto: "Boletines y análisis para anticipar los riesgos." },
+  { src: informes, titulo: "Informes ejecutivos", texto: "Resultados claros para la toma de decisiones." },
+];
 
-function Ilustracion() {
-  return (
-    <svg viewBox="0 0 220 220" fill="none" aria-hidden="true">
-      <circle cx="110" cy="110" r="96" fill="#EDE4FF" />
-      <circle cx="110" cy="110" r="72" stroke="#C4B5FD" strokeWidth="1.5" strokeDasharray="4 6" />
-      <rect x="34" y="120" width="34" height="54" rx="6" fill="#FFFFFF" stroke="#A78BFA" strokeWidth="2" />
-      <circle cx="43" cy="132" r="2.4" fill="#7C3AED" />
-      <circle cx="43" cy="142" r="2.4" fill="#C4B5FD" />
-      <path d="M52 130h8M52 140h8" stroke="#C4B5FD" strokeWidth="2" />
-      <rect x="152" y="108" width="34" height="66" rx="6" fill="#FFFFFF" stroke="#A78BFA" strokeWidth="2" />
-      <circle cx="161" cy="120" r="2.4" fill="#7C3AED" />
-      <circle cx="161" cy="130" r="2.4" fill="#C4B5FD" />
-      <path d="M170 118h8M170 128h8" stroke="#C4B5FD" strokeWidth="2" />
-      <path d="M110 46 L146 60 V96 C146 126 130 148 110 158 C90 148 74 126 74 96 V60 Z" fill="#FFFFFF" stroke="#7C3AED" strokeWidth="3" />
-      <rect x="98" y="92" width="24" height="20" rx="4" fill="#7C3AED" />
-      <path d="M102 92 V84 a8 8 0 0 1 16 0 v8" stroke="#7C3AED" strokeWidth="3" />
-      <rect x="96" y="168" width="6" height="14" rx="2" fill="#C4B5FD" />
-      <rect x="107" y="162" width="6" height="20" rx="2" fill="#A78BFA" />
-      <rect x="118" y="172" width="6" height="10" rx="2" fill="#DDD0FB" />
-      <path d="M150 60 a20 20 0 0 1 0 -12" stroke="#A78BFA" strokeWidth="2" strokeLinecap="round" />
-      <path d="M155 62 a28 28 0 0 1 0 -16" stroke="#C4B5FD" strokeWidth="1.5" strokeLinecap="round" />
-      <circle cx="52" cy="70" r="3" fill="#A855F7" opacity="0.6" />
-      <circle cx="176" cy="72" r="2.4" fill="#7C3AED" opacity="0.5" />
-      <circle cx="60" cy="160" r="2.4" fill="#C4B5FD" />
-      <circle cx="164" cy="164" r="3" fill="#A855F7" opacity="0.5" />
-    </svg>
-  );
-}
-
-// Avatar de Wexler al lado de la tarjeta: reacciona a lo que pasa en el formulario.
+// Avatar de Wexler: reacciona a lo que pasa en el formulario.
 const MASCOTA = {
   senala: { src: senala, globo: "¡Hola! Ingrese aquí sus credenciales.", espejo: true },   // señala hacia el formulario
   bandera: { src: bandera, globo: "¡Feliz día de la independencia!" },
@@ -55,6 +37,10 @@ const MASCOTA = {
   trabajo: { src: trabajo, globo: "Validando…" },
   brazos: { src: brazos, globo: "Algo no coincide. Revise sus datos." },
 };
+
+const Icono = ({ children }) => (
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{children}</svg>
+);
 
 function Mascota({ pose, refMovil }) {
   return (
@@ -84,9 +70,23 @@ export default function Login() {
   const [error, setError] = useState(null);
   const [enviando, setEnviando] = useState(false);
   const [enClave, setEnClave] = useState(false);
+  const [fondo, setFondo] = useState(0);
+  const [vistos, setVistos] = useState(() => new Set([0, 1]));   // solo se descargan el actual y el siguiente
   const movil = useRef(null);
   const [fiesta] = useState(() => fiestaPatria());
   const pose = error ? "brazos" : enviando ? "trabajo" : enClave ? "espalda" : fiesta ? "bandera" : "senala";
+
+  useEffect(() => {
+    const t = setTimeout(() => setFondo((f) => (f + 1) % FONDOS.length), CADA);
+    return () => clearTimeout(t);
+  }, [fondo]);
+  useEffect(() => {
+    setVistos((v) => {
+      const n = new Set([...v, fondo, (fondo + 1) % FONDOS.length]);
+      return n.size === v.size ? v : n;
+    });
+  }, [fondo]);
+
   // el avatar sigue el puntero (sin volver a pintar React: solo dos variables CSS)
   const seguir = (e) => {
     const m = movil.current;
@@ -106,12 +106,25 @@ export default function Login() {
 
   return (
     <div className="login" onPointerMove={seguir}>
-      <div className="login-escena">
-      <div className="login-caja">
-        <div className="login-forma">
-          <div className="login-marca"><Isotipo className="login-isotipo" /><h1>Plataforma <span>SOC</span></h1></div>
-          <p className="login-intro">Ingrese con las credenciales que le fueron asignadas.</p>
-          <form onSubmit={enviar}>
+      <div className="login-fondos" aria-hidden="true">
+        {FONDOS.map((f, i) => (
+          <div key={f.titulo} className={`login-fondo${i === fondo ? " activo" : ""}`} style={vistos.has(i) ? { backgroundImage: `url(${f.src})` } : undefined} />
+        ))}
+      </div>
+      <div className="login-velo" aria-hidden="true" />
+      <div className="login-scan" aria-hidden="true" />
+
+      <header className="login-top">
+        <img src={logo} alt="Wexler" className="login-logo" />
+        <span className="login-vivo"><i aria-hidden="true" />Monitoreo 7x24</span>
+      </header>
+
+      <main className="login-centro">
+        <div className="login-izq">
+          <div className="login-kicker">Centro de Operaciones de Seguridad</div>
+          <h1 className="login-titulo">Plataforma <em>SOC</em></h1>
+          <form className="login-caja" onSubmit={enviar}>
+            <p className="login-intro">Ingrese con las credenciales que le fueron asignadas.</p>
             <label className="login-campo">
               <Icono><circle cx="12" cy="8" r="4" /><path d="M4 20c1.2-4 4.3-6 8-6s6.8 2 8 6" /></Icono>
               <input aria-label="Usuario" placeholder="Usuario" autoFocus={!inicial} value={u} onChange={(e) => { setU(e.target.value); setError(null); }}
@@ -137,15 +150,21 @@ export default function Login() {
             <button className="login-entrar" disabled={enviando}>{enviando ? "Validando…" : "Ingresar"}</button>
           </form>
         </div>
-        <aside className="login-lado">
-          <div className="login-ilustracion"><Ilustracion /></div>
-          <h2>Mantén tu <span>infraestructura segura</span></h2>
-          <p>Servicios de NG SOC, detección de vulnerabilidades, inteligencia de amenazas y protección de marca, aseguramiento mediante guías de hardening.</p>
-          <div className="login-pie">Wexler<i aria-hidden="true">•</i>Monitoreo 7x24</div>
-        </aside>
-      </div>
-      <Mascota pose={pose} refMovil={movil} />
-      </div>
+        <Mascota pose={pose} refMovil={movil} />
+      </main>
+
+      <footer className="login-pie">
+        <div className="login-leyenda" key={fondo}>
+          <b>{FONDOS[fondo].titulo}</b>
+          <span>{FONDOS[fondo].texto}</span>
+        </div>
+        <div className="login-pasos">
+          {FONDOS.map((f, i) => (
+            <button key={f.titulo} type="button" className={i === fondo ? "activo" : i < fondo ? "visto" : ""} onClick={() => setFondo(i)}
+                    aria-label={`Mostrar: ${f.titulo}`} style={{ "--cada": `${CADA}ms` }}><i /></button>
+          ))}
+        </div>
+      </footer>
     </div>
   );
 }

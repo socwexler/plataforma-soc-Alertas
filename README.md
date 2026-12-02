@@ -74,7 +74,7 @@ Decoración con el avatar de la marca (imágenes WebP livianas, sin cargar nada 
 
 | Dónde | Pose |
 |---|---|
-| Ingreso | Al lado de la tarjeta, flotando y siguiendo el ratón. Señala el formulario; se voltea mientras se escribe la contraseña; trabaja mientras valida y cruza los brazos si hay un error. El 20 de julio y el 7 de agosto saluda con la bandera de Colombia (también en Inicio). Se oculta en pantallas angostas |
+| Ingreso | Al lado del formulario, flotando y siguiendo el ratón. Señala el formulario; se voltea mientras se escribe la contraseña; trabaja mientras valida y cruza los brazos si hay un error. El 20 de julio y el 7 de agosto saluda con la bandera de Colombia (también en Inicio). Se oculta en pantallas angostas |
 | Inicio | La cabeza junto al saludo «Hola, …» |
 | Sin alertas por tratar, sin casos por revisar, ningún caso fuera del SLA | Pulgar arriba: «Todo al día» |
 | Búsquedas sin resultados | Señalando: «Pruebe con otros filtros» |
@@ -172,7 +172,7 @@ Es **automática**: la pone el servidor al guardar el caso, en hora de Colombia,
 
 ## Apariencia
 
-Mismo diseño de CYWEX (gestión de vulnerabilidades). Cada usuario elige **modo día o noche** abajo en el menú; queda guardado en su navegador y, si no elige, se usa el del sistema. Las presentaciones también tienen su botón de modo (sol o luna, o la tecla **T**); la ejecutiva empieza en día y la interactiva en noche, y el PDF se descarga en el modo que se está viendo.
+Misma línea gráfica de las presentaciones del informe: menú lateral oscuro, rojo Wexler y las tipografías Sora y Aspekta. El modo día sigue la presentación ejecutiva y el modo noche la interactiva. El ingreso muestra las fotos de la presentación, que cambian cada 7 segundos con su leyenda. Cada usuario elige **modo día o noche** abajo en el menú; queda guardado en su navegador y, si no elige, se usa el del sistema. Las presentaciones también tienen su botón de modo (sol o luna, o la tecla **T**); la ejecutiva empieza en día y la interactiva en noche, y el PDF se descarga en el modo que se está viendo.
 
 ## Tablero
 

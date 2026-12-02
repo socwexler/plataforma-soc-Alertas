@@ -4,7 +4,6 @@ import bandera from "../assets/avatar/bandera.webp";
 import brazos from "../assets/avatar/brazos.webp";
 import cabeza from "../assets/avatar/cabeza.webp";
 import celular from "../assets/avatar/celular.webp";
-import confianza from "../assets/avatar/confianza.webp";
 import escudo from "../assets/avatar/escudo.webp";
 import espalda from "../assets/avatar/espalda.webp";
 import pulgar from "../assets/avatar/pulgar.webp";
@@ -16,7 +15,7 @@ import victoria from "../assets/avatar/victoria.webp";
 //   trabajo: ingreso y «aún no hay» · cabeza: saludo de Inicio · bandera: 20 de julio y 7 de agosto
 //   pulgar: todo al día · senala: sin resultados (cambie los filtros) · victoria: caso registrado · escudo: informe final
 //   espalda: página que no existe · brazos: sin permiso · celular: falla de conexión con GLPI
-export const POSES = { bandera, brazos, cabeza, celular, confianza, escudo, espalda, pulgar, senala, trabajo, victoria };
+export const POSES = { bandera, brazos, cabeza, celular, escudo, espalda, pulgar, senala, trabajo, victoria };
 
 /** Fiestas patrias de Colombia (hora de Colombia): el avatar saluda con la bandera. */
 export function fiestaPatria(fecha = new Date()) {
