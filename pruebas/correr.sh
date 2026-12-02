@@ -50,6 +50,7 @@ MSYS_NO_PATHCONV=1 prueba e2e_config
 MSYS_NO_PATHCONV=1 prueba e2e_alertas            # bandeja de alertas de GLPI: después de e2e_config
 MSYS_NO_PATHCONV=1 prueba e2e_glpi_evidencias "$(w "$P")"   # evidencias con descripción y estado del ticket: después de e2e_alertas
 MSYS_NO_PATHCONV=1 prueba e2e_sharepoint "$(w "$D/plataforma-soc/datos/sharepoint")" "$(w "$R")"   # anexos desde SharePoint (carpeta y Graph)
+prueba e2e_anexos_fsm                            # disponibilidad del SIEM (fuentes) y EPS del periodo en una columna
 MSYS_NO_PATHCONV=1 prueba e2e_glpi_entidades     # script que crea en GLPI una entidad por cliente
 prueba e2e_seguridad                             # límite de ingreso, cabeceras y API sin root: va al final (bloquea la IP)
 docker restart soc-prueba-api-1 >/dev/null        # borra los bloqueos de ingreso en memoria

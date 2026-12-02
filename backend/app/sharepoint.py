@@ -27,7 +27,7 @@ MAX_BYTES = 60 * 1024 * 1024
 MAX_LISTA = 200
 # tipo de anexo -> (nombre, tipos que puede reconocer el lector en esa carpeta)
 TIPOS: dict[str, tuple[str, set[str]]] = {
-    "eps": ("EPS", {"eps"}),
+    "eps": ("EPS", {"eps", "eps_actual"}),
     "fuentes": ("Fuentes integradas", {"fuentes"}),
     "paises_entrantes": ("Países entrantes", {"paises_entrantes"}),
     "paises_salientes": ("Países salientes", {"paises_salientes"}),

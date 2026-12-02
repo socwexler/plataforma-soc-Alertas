@@ -81,7 +81,8 @@ def _tablas_xlsx(contenido: bytes):
                     break
                 celdas = [c for c in enc if c not in (None, "")]
                 # un encabezado tiene al menos 2 celdas y ninguna es un párrafo
-                if len(celdas) >= 2 and all(len(str(c)) <= 80 for c in celdas) and _detectar([clave(c) for c in enc]):
+                tipo = _detectar([clave(c) for c in enc]) if celdas and all(len(str(c)) <= 80 for c in celdas) else None
+                if tipo and (len(celdas) >= 2 or tipo == "eps_actual"):
                     yield ws.title, list(enc), filas
                     break
     finally:
@@ -110,12 +111,27 @@ def _col_total(claves):
     return _col(claves, "total", "cantidad eventos", "cantidad", "conteo", "count*", "*count", "*total", "eventos")
 
 
+# Columnas del consolidado de fuentes: el de la plantilla (Nombre, IP, Tipo) o el de disponibilidad del SIEM
+# (Dispositivo, Dirección IP, Fabricante, Modelo, Estado FortiSIEM, Enviando logs (SI/NO))
+NOMBRE_FUENTE = ("nombre", "dispositivo", "nombre dispositivo", "device name", "host name", "hostname")
+IP_FUENTE = ("ip", "direccion ip", "ip address", "device ip", "host ip")
+SIN_DATO = ("na", "n a", "nd", "n d", "no aplica", "sin dato", "sin estado")
+
+
+def _es_eps_actual(claves: list[str]) -> bool:
+    """Exporte de una sola columna con el promedio del periodo, p. ej. «AVG(Incoming Event Rate)»."""
+    llenas = [k for k in claves if k]
+    return len(llenas) == 1 and ("event rate" in llenas[0] or "eps" in llenas[0].split())
+
+
 def _detectar(claves: list[str]) -> str | None:
     if _col(claves, "*nombre amenaza") is not None:
         return "boletines"
     if _col(claves, "mes periodo", "*periodo") is not None and _col(claves, "cantidad", "*eps") is not None \
             and _col(claves, "*pais") is None:
         return "eps"
+    if _es_eps_actual(claves):
+        return "eps_actual"
     if _col(claves, "*attack name", "*ataque") is not None and _col_total(claves) is not None:
         return "ips"
     if _col(claves, "*puerto*", "*port", excluir=("report",)) is not None and _col_total(claves) is not None \
@@ -123,7 +139,8 @@ def _detectar(claves: list[str]) -> str | None:
         return "puertos"
     if _col(claves, "*pais*", "pais*") is not None and _col_total(claves) is not None:
         return "paises"
-    if _col(claves, "nombre") is not None and _col(claves, "ip") is not None and _col(claves, "tipo") is not None:
+    if _col(claves, *NOMBRE_FUENTE) is not None and _col(claves, *IP_FUENTE) is not None \
+            and _col(claves, "tipo", "fabricante", "vendor", "modelo") is not None:
         return "fuentes"
     return None
 
@@ -194,12 +211,14 @@ def _ips(claves, filas):
 
 
 def _fuentes(claves, filas):
-    inom, iip, itipo = _col(claves, "nombre"), _col(claves, "ip"), _col(claves, "tipo")
-    imod = _col(claves, "modelo")
-    ienv = _col(claves, "*envia*")
-    iestados = [i for i in (_col(claves, "estado"), _col(claves, "status"), _col(claves, "fecha")) if i is not None]
+    inom, iip = _col(claves, *NOMBRE_FUENTE), _col(claves, *IP_FUENTE)
+    itipo = _col(claves, "tipo", "fabricante", "vendor", "modelo")   # sin «Tipo», el fabricante (el proveedor)
+    imod = _col(claves, "modelo", "model")
+    ienv = _col(claves, "*envia*", "*sending*")
+    iestados = [i for i in (_col(claves, "estado", "estado fortisiem", "estado*"), _col(claves, "status", "*status"),
+                            _col(claves, "fecha")) if i is not None]
     por_tipo, por_estado, lista = Counter(), Counter(), []
-    envian = no_envian = 0
+    envian = no_envian = sin_dato = 0
     hay_envio = False
     for r in filas:
         nombre = _txt(r[inom]) if inom < len(r) else None
@@ -213,7 +232,9 @@ def _fuentes(claves, filas):
         if estado:
             por_estado[estado] += 1
         envio = clave(_txt(r[ienv])) if ienv is not None and ienv < len(r) and _txt(r[ienv]) else ""
-        if envio:
+        if envio in SIN_DATO:   # «NA»: el SIEM no tiene el dato; no cuenta como que no envía
+            sin_dato += 1
+        elif envio:
             hay_envio = True
             if envio.startswith(("si", "s ", "yes", "true", "envia")) or envio == "1":
                 envian += 1
@@ -224,6 +245,7 @@ def _fuentes(claves, filas):
     datos = {"total": len(lista), "por_tipo": [{"tipo": t, "total": v} for t, v in por_tipo.most_common()],
              "por_estado": [{"estado": e, "total": v} for e, v in por_estado.most_common()],
              "envian": envian if hay_envio else None, "no_envian": no_envian if hay_envio else None,
+             "sin_dato_envio": sin_dato if hay_envio else None,
              "lista": lista[:2000]}
     return "fuentes", datos, len(lista)
 
@@ -236,6 +258,14 @@ def _eps(claves, filas):
         if ip < len(r) and _txt(r[ip]) and iv < len(r) and _num(r[iv]):
             salida.append({"periodo": _txt(r[ip]), "valor": round(_num(r[iv]), 2)})
     return "eps", salida, len(salida)
+
+
+def _eps_actual(claves, filas):
+    i = next(i for i, k in enumerate(claves) if k)
+    valores = [v for v in (_num(r[i]) for r in filas if i < len(r) and _txt(r[i])) if v > 0]
+    if not valores:
+        raise ErrorAnexo("El archivo de EPS no trae el valor del promedio")
+    return "eps_actual", {"valor": round(sum(valores) / len(valores), 2)}, len(valores)
 
 
 def _boletines(claves, filas):
@@ -254,9 +284,10 @@ def _boletines(claves, filas):
 
 
 PROCESADORES = {"paises": _paises, "puertos": _puertos, "ips": _ips, "fuentes": _fuentes, "eps": _eps,
-                "boletines": _boletines}
+                "eps_actual": _eps_actual, "boletines": _boletines}
 NOMBRES = {"paises_entrantes": "Países entrantes", "paises_salientes": "Países salientes", "puertos": "Puertos",
-           "ips": "Ataques IPS", "fuentes": "Fuentes integradas", "eps": "EPS", "boletines": "Boletines"}
+           "ips": "Ataques IPS", "fuentes": "Fuentes integradas", "eps": "EPS", "eps_actual": "EPS del periodo",
+           "boletines": "Boletines"}
 
 
 def leer_anexo(nombre: str, contenido: bytes) -> list[dict]:
@@ -285,7 +316,7 @@ def leer_anexo(nombre: str, contenido: bytes) -> list[dict]:
         raise ErrorAnexo(f"No se pudo leer {nombre}: {e}") from e
     if not salida:
         raise ErrorAnexo(f"No se reconoció el contenido de {nombre}. Se esperan exportes de FortiSIEM de países, "
-                         "puertos, ataques IPS o fuentes (o las hojas del Excel del informe).")
+                         "puertos, ataques IPS, fuentes o EPS (o las hojas del Excel del informe).")
     return salida
 
 
@@ -302,6 +333,8 @@ def aplicar(anexos: dict, leidos: list[dict]) -> tuple[dict, list | None, list |
         tipo, datos = t["tipo"], t["datos"]
         if tipo == "eps":
             eps = datos
+        elif tipo == "eps_actual":   # va a informe.eps_promedio (routers/informes.py)
+            continue
         elif tipo == "boletines":
             boletines = datos
         elif tipo in ("puertos", "ips"):
@@ -329,7 +362,10 @@ def resumen(t: dict) -> str:
     if t["tipo"] == "ips":
         return f"{len(d['bloqueados'])} ataques bloqueados y {len(d['permitidos'])} permitidos/detectados"
     if t["tipo"] in ("fuentes", "fuentes_noc"):
-        return f"{d['total']} fuentes, {len(d['por_tipo'])} tipos"
+        envio = f"; {d['envian']} envían logs y {d['no_envian']} no" if d.get("envian") is not None else ""
+        return f"{d['total']} fuentes, {len(d['por_tipo'])} tipos{envio}" + (f", {d['sin_dato_envio']} sin dato" if d.get("sin_dato_envio") else "")
+    if t["tipo"] == "eps_actual":
+        return f"promedio del periodo: {d['valor']:,.2f} EPS".replace(",", "X").replace(".", ",").replace("X", ".")
     if t["tipo"] == "eps":
         return ", ".join(f"{x['periodo']}: {x['valor']}" for x in d)
     if t["tipo"] == "boletines":

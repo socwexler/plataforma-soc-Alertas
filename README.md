@@ -210,10 +210,12 @@ En el menú **Informes**: elija el cliente y el periodo, y pulse **Crear informe
    | Países entrantes / salientes | CSV de FortiSIEM (`Pais de Origen` / `Pais de Destino` + `Total`). Se excluye Colombia y los nombres se traducen al español. |
    | Puertos no comunes | CSV con `Puertos Asociados`, `Servicios Asociados`, `Entrante/Saliente`, `Total`. Se descartan los puertos habituales: 80, 443, 22, 3389, 1433, 514… |
    | Ataques IPS | Exporte con `Attack Name`, `Firewall Action`, `COUNT(...)`. Bloqueados = dropped, blocked, reset o deny. |
-   | Fuentes integradas | Listado con `Nombre`, `IP`, `TIPO` y estado. |
+   | Fuentes integradas | Listado con `Nombre`, `IP`, `TIPO` y estado, o el de disponibilidad del SIEM (`Dispositivo`, `Dirección IP`, `Fabricante`, `Modelo`, `Estado FortiSIEM`, `Enviando logs (SI/NO)`): el fabricante hace de tipo y `NA` cuenta como «sin dato», no como que no envía. |
+   | EPS del periodo | Exporte de una sola columna con el promedio, p. ej. `AVG(Incoming Event Rate)`. Queda como *Promedio de EPS* del informe (reemplaza el anterior); el histórico no cambia. |
+   | Histórico de EPS | `Mes Periodo` + `Cantidad`, uno por fila. |
    | Todo junto | El Excel que hoy alimenta Power BI (uno por cliente), con sus hojas Paises_*, Puertos_*, IPs, Fuentes*, EPS y Boletines_Inteligencia. |
 
-2. **Datos del servicio:** promedio de EPS, fuentes integradas y boletines enviados. Las fuentes y el histórico de EPS se heredan del informe anterior.
+2. **Datos del servicio:** promedio de EPS, fuentes integradas y boletines enviados. Las fuentes y el histórico de EPS se heredan del informe anterior. Al cargar otro archivo de fuentes, el total se actualiza, salvo que se haya escrito a mano.
 3. **Boletines de inteligencia** del periodo.
 4. **Textos:** se redactan solos con los datos (resumen del trimestre, alertas, categorías, fuentes, países, IPS, recomendaciones y conclusiones). Se pueden editar, y **Regenerar** vuelve a redactarlos con los datos actuales.
 

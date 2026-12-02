@@ -180,6 +180,8 @@ def generar(cliente, informe, m: dict) -> dict[str, str]:
         if f and f.get("envian") is not None:
             txt += f"\n\nDel total de {n(f['total'])} fuentes, {n(f['envian'])} se encuentran en estado Envía Logs y " \
                    f"{n(f['no_envian'])} en estado No Envía Logs."
+            if f.get("sin_dato_envio"):
+                txt += f" Sin dato de envío en el SIEM: {n(f['sin_dato_envio'])}."
         elif f and f.get("por_estado"):
             txt += "\n\nSegún su estado en FortiSIEM: " + lista([f"{n(e['total'])} {e['estado']}" for e in f["por_estado"]]) + "."
         t["fuentes"] = txt

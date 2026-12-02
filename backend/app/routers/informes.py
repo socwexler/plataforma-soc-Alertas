@@ -244,13 +244,18 @@ async def cargar_anexos(iid: int, archivos: list[UploadFile], db: Session = Depe
 
 def _aplicar_anexo(inf: Informe, archivo: str, leidos: list[dict], yo: Usuario, **extra) -> dict:
     """Combina lo leído con los anexos del informe y deja el archivo en el historial."""
+    previo = ((inf.anexos or {}).get("fuentes") or {}).get("total")
     anexos, eps, boletines = ax.aplicar(dict(inf.anexos or {}), leidos)
-    if eps and inf.eps_promedio is None:
+    actual = next((t["datos"]["valor"] for t in leidos if t["tipo"] == "eps_actual"), None)
+    if actual is not None:      # exporte con el promedio del periodo: es el dato del informe
+        inf.eps_promedio = actual
+    elif eps and inf.eps_promedio is None:
         inf.eps_promedio = eps[-1]["valor"]
     if boletines and not inf.boletines:
         inf.boletines = boletines
         inf.boletines_enviados = inf.boletines_enviados or len(boletines)
-    if anexos.get("fuentes") and not inf.fuentes_integradas:
+    # el total se actualiza con el archivo nuevo, salvo que alguien lo haya cambiado a mano (o heredado de otro dato)
+    if anexos.get("fuentes") and (not inf.fuentes_integradas or inf.fuentes_integradas == previo):
         inf.fuentes_integradas = anexos["fuentes"]["total"]
     detalle = [{"tipo": t["tipo"], "nombre": ax.NOMBRES.get(t["tipo"], t["tipo"]), "origen": t["origen"],
                 "filas": t["filas"], "resumen": ax.resumen(t)} for t in leidos]
