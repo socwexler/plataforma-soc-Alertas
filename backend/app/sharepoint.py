@@ -1,12 +1,12 @@
-"""Anexos del informe desde SharePoint (solo lectura: nunca escribe ni borra).
+"""Anexos del informe desde SharePoint (se leen y se envían con «Enviar a SharePoint»; nunca se borra).
 
 Estructura esperada: <carpeta base>/<carpeta del anexo>/<carpeta del cliente>/<archivos>. La carpeta del anexo se
 reconoce por su nombre o por el número con que empieza («04» = «04 WX - Promedio Mensual EPS»); la del cliente es su
 código o la «Carpeta en SharePoint» de su ficha. Se propone el archivo CODIGO_AAAA-MM (mes en que empieza el periodo).
 
 Dos orígenes con la misma interfaz:
-- carpeta: la carpeta de SharePoint sincronizada con OneDrive y montada en /sharepoint (solo lectura).
-- graph: Microsoft Graph con una aplicación de Entra ID (Sites.Selected, solo lectura).
+- carpeta: la carpeta de SharePoint sincronizada con OneDrive y montada en /sharepoint (escribe solo al enviar).
+- graph: Microsoft Graph con una aplicación de Entra ID (Sites.Selected con rol write).
 """
 import os
 import re

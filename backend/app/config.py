@@ -85,7 +85,7 @@ class Settings(BaseSettings):
     fortisiem_clave: str | None = None
     fortisiem_verificar_ssl: bool = True
 
-    # SharePoint: anexos del informe (solo lectura). no | carpeta (sincronizada y montada en /sharepoint) | graph
+    # SharePoint: anexos del informe (se leen y se envían; nunca se borra). no | carpeta (sincronizada y montada en /sharepoint) | graph
     sharepoint_modo: str = "no"
     sharepoint_ruta: str | None = None             # carpeta base dentro de la montada o de la biblioteca
     sharepoint_sitio: str | None = None            # https://empresa.sharepoint.com/sites/SOC

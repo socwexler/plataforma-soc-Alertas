@@ -5,7 +5,7 @@ import { fechaHora } from "../util";
 
 const peso = (n) => (n == null ? "" : n < 1024 * 1024 ? `${Math.max(1, Math.round(n / 1024))} KB` : `${(n / 1048576).toFixed(1)} MB`);
 
-/** Elegir y cargar los anexos del informe desde SharePoint (solo lectura). */
+/** Elegir y cargar los anexos del informe desde SharePoint (lectura; el envío está en el editor del informe). */
 export default function TraerSharePoint({ id, onCargado, onCerrar }) {
   const [d, setD] = useState(null);
   const [marcados, setMarcados] = useState({});   // "tipo|nombre" -> true

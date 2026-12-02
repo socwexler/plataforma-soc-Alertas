@@ -108,7 +108,7 @@ GRUPOS: dict[str, dict] = {
         C("sharepoint_sitio", "Sitio de SharePoint", "url", opcional=True, ayuda="p. ej. https://empresa.sharepoint.com/sites/SOC (solo Graph)"),
         C("sharepoint_biblioteca", "Biblioteca", "texto", opcional=True, ayuda="vacío = Documentos del sitio"),
         C("sharepoint_tenant", "ID del inquilino (tenant)", "texto", opcional=True),
-        C("sharepoint_cliente_id", "ID de la aplicación (client ID)", "texto", opcional=True, ayuda="aplicación de Entra ID con Sites.Selected de solo lectura"),
+        C("sharepoint_cliente_id", "ID de la aplicación (client ID)", "texto", opcional=True, ayuda="aplicación de Entra ID con Sites.Selected y rol write sobre el sitio"),
         C("sharepoint_secreto", "Secreto de la aplicación", "secreto"),
         C("sharepoint_login_url", "Servicio de inicio de sesión", "url"),
         C("sharepoint_graph_url", "Servicio de Microsoft Graph", "url"),
