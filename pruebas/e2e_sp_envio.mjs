@@ -78,6 +78,16 @@ ver("quitar: no borra en SharePoint", leer("ips", `${PAT}.csv`) === ARCH["ataque
 // lo traído de SharePoint ya está allá: no queda pendiente
 [s, r] = await j(T.N2, `/informes/${I}/sharepoint`, "POST", { archivos: [{ tipo: "paises_entrantes", nombre: `${PAT}.csv` }] });
 ver("traer de SharePoint quita el pendiente de ese anexo", s === 200 && r.resultados.length === 1 && !r.informe.envio_sharepoint.some(x => x.tipo === "paises_entrantes"), r?.informe?.envio_sharepoint);
+let sa = r.informe.envio_sin_archivo;
+ver("sin archivo: el traído dice que ya está allá", sa.length === 1 && sa[0].tipo === "paises_entrantes" && sa[0].motivo === "sharepoint", sa);
+// anexo cargado antes de la 0018 (sin original guardado): pide volver a cargarlo; uno quitado no aparece
+sql(`delete from informe_anexos_archivo where informe_id=${I} and tipo='fuentes'`);
+sa = (await j(A, `/informes/${I}`))[1].envio_sin_archivo;
+ver("sin archivo: cargado antes pide volver a cargarlo", sa.some(x => x.tipo === "fuentes" && x.motivo === "antes") && !sa.some(x => x.tipo === "ips"), sa);
+await subir(T.N2, I, [["fuentes.csv", ARCH["fuentes.csv"]]]);
+sa = (await j(A, `/informes/${I}`))[1].envio_sin_archivo;
+ver("al volver a cargarlo sale de esa lista", !sa.some(x => x.tipo === "fuentes"), sa);
+await enviar(T.N2, I, ["fuentes"]);
 // informe final: se puede enviar (no cambia el informe)
 await subir(T.N2, I, [["ataques.csv", ARCH["ataques.csv"]]]);
 await j(A, `/informes/${I}/estado`, "POST", { estado: "FINAL" });

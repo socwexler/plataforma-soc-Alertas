@@ -69,7 +69,8 @@ def _detalle(db: Session, inf: Informe) -> dict:
                            **({"eps": ax.resumen({"tipo": "eps", "datos": an["eps_historico"]})} if an.get("eps_historico") else {})},
         "eps_historico": an.get("eps_historico") or [],
         "eps_contratados": inf.cliente.eps_contratados,
-        "envio_sharepoint": _envios(db, inf),
+        "envio_sharepoint": (envios := _envios(db, inf)),
+        "envio_sin_archivo": _sin_archivo(inf, {e["tipo"] for e in envios}),
         "metricas": _metricas(db, inf),
     }
 
@@ -106,6 +107,26 @@ def _envios(db: Session, inf: Informe) -> list[dict]:
              "subido_por": a.subido_por, "creado_en": a.creado_en,
              "destino": sharepoint.nombre_envio(inf.cliente, inf.periodo_inicio, a.tipo, a.nombre),
              "enviado_en": a.enviado_en, "enviado_por": a.enviado_por, "ruta": a.ruta, "error": a.error} for a in filas]
+
+
+def _sin_archivo(inf: Informe, guardados: set[str]) -> list[dict]:
+    """Anexos cargados que no tienen archivo para enviar, con el motivo: se trajeron de SharePoint (ya están allá),
+    vinieron en el Excel del informe o se cargaron antes de poder enviar (versión 0018): hay que volver a cargarlos."""
+    ultimo: dict[str, str] = {}
+    for a in inf.archivos or []:
+        tablas = a.get("tablas") or []
+        unico = _tipo_envio(tablas)
+        for t in tablas:
+            tipo = _tipo_envio([t])
+            if tipo:
+                ultimo[tipo] = ("sharepoint" if a.get("origen") == "SharePoint"
+                                else "antes" if unico else "excel")
+    an = inf.anexos or {}
+    cargado = {"eps": inf.eps_promedio is not None or bool(an.get("eps_historico")),
+               **{k: bool(an.get(k)) for k in ("fuentes", "fuentes_noc", "paises_entrantes", "paises_salientes", "puertos", "ips")}}
+    nombres = {**{t: n for t, (n, _) in sharepoint.TIPOS.items()}, "fuentes_noc": "Fuentes integradas (NOC)"}
+    return [{"tipo": t, "nombre_tipo": nombres[t], "motivo": ultimo[t]}
+            for t in sorted(ultimo) if cargado.get(t) and t not in guardados]
 
 
 class Envio(BaseModel):

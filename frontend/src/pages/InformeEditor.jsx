@@ -14,6 +14,12 @@ const FINAL_OK = "Informe marcado como final.";
 const NOMBRE_ANEXO = { paises_entrantes: "Países entrantes", paises_salientes: "Países salientes", puertos: "Puertos no comunes",
   ips: "Ataques IPS", fuentes: "Fuentes integradas (SOC)", fuentes_noc: "Fuentes integradas (NOC)", eps_actual: "EPS del periodo", eps: "Histórico de EPS" };
 // El EPS del periodo no es un anexo guardado: es el «Promedio de EPS» de los datos del servicio (lo llena el archivo de una columna)
+// anexos cargados sin archivo para enviar (envio_sin_archivo)
+const SIN_ARCHIVO = {
+  sharepoint: "Se trajo de SharePoint: no hace falta enviarlo.",
+  excel: "Vino en el Excel del informe: cargue el CSV de este anexo para poder enviarlo.",
+  antes: "Se cargó antes de que la plataforma guardara los archivos: vuelva a cargarlo para poder enviarlo.",
+};
 const SIN_CARGAR = { eps_actual: "sin cargar (sin el promedio se omite la sección de EPS)" };
 
 async function descargar(ruta, nombre) {
@@ -218,8 +224,9 @@ export default function InformeEditor() {
             })}
           </tbody>
         </table>
-        {inf.envio_sharepoint?.length > 0 && (() => {
-          const pendientes = inf.envio_sharepoint.filter((a) => !a.enviado_en).length;
+        {(() => {
+          const lista = inf.envio_sharepoint || [], sin = inf.envio_sin_archivo || [];
+          const pendientes = lista.filter((a) => !a.enviado_en).length;
           const envia = inf.sharepoint && puede("informes.editar");
           return (
             <div className="envio-sp">
@@ -229,8 +236,10 @@ export default function InformeEditor() {
                 {envia && pendientes > 0 && <button className="btn primario" disabled={!!ocupado} onClick={() => enviarSp()}>
                   {ocupado === "sharepoint" ? "Enviando…" : `Enviar ${pendientes === 1 ? "1 anexo" : `${pendientes} anexos`} a SharePoint`}</button>}
               </div>
-              {!inf.sharepoint && <p className="tenue">Para enviarlos, active SharePoint en Configuración → SharePoint.</p>}
-              <div className="tabla-scroll"><table className="tabla">
+              {!inf.sharepoint && <div className="alerta aviso">SharePoint no está activado: para enviar o traer anexos, actívelo en{" "}
+                {puede("config.admin") ? <Link to="/configuracion">Configuración → SharePoint</Link> : "Configuración → SharePoint (lo hace un administrador)"}.</div>}
+              {!lista.length && !sin.length && <p className="tenue">Aún no hay archivos para enviar: cargue los anexos con «Cargar archivos».</p>}
+              {(lista.length > 0 || sin.length > 0) && <div className="tabla-scroll"><table className="tabla">
                 <thead><tr><th>Anexo</th><th>Archivo cargado</th><th>En SharePoint</th><th>Estado</th><th></th></tr></thead>
                 <tbody>{inf.envio_sharepoint.map((a) => (
                   <tr key={a.tipo}>
@@ -243,8 +252,16 @@ export default function InformeEditor() {
                         : <span className="badge etq">Pendiente</span>}</td>
                     <td style={{ textAlign: "right" }}>{envia && a.enviado_en && <button className="btn chico" disabled={!!ocupado} onClick={() => enviarSp([a.tipo])}>Reenviar</button>}</td>
                   </tr>
+                ))}
+                {sin.map((a) => (
+                  <tr key={`sin-${a.tipo}`}>
+                    <td>{a.nombre_tipo}</td>
+                    <td colSpan={2} className="tenue">{SIN_ARCHIVO[a.motivo]}</td>
+                    <td><span className={`badge ${a.motivo === "sharepoint" ? "est-CON_RETRO" : "etq"}`}>{a.motivo === "sharepoint" ? "Ya está allá" : "Vuelva a cargarlo"}</span></td>
+                    <td></td>
+                  </tr>
                 ))}</tbody>
-              </table></div>
+              </table></div>}
             </div>
           );
         })()}
