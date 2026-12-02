@@ -3,6 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { api } from "../api";
 import { useAuth } from "../auth";
 import { Campo, MsgError } from "../components/Ui";
+import { Vacio } from "../components/Avatar";
 import { fechaHora } from "../util";
 
 const NOMBRE_ANEXO = { paises_entrantes: "Países ent.", paises_salientes: "Países sal.", puertos: "Puertos", ips: "IPS",
@@ -99,7 +100,7 @@ export default function Informes() {
                   <td className="num">{fechaHora(i.actualizado_en)}</td>
                 </tr>
               ))}
-              {!lista.length && <tr><td colSpan={6} className="vacio">Aún no hay informes.</td></tr>}
+              {!lista.length && <tr><td colSpan={6}><Vacio pose="trabajo" titulo="Aún no hay informes">Cree el primero con el cliente y el mes.</Vacio></td></tr>}
             </tbody>
           </table>
         </div>

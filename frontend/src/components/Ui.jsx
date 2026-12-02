@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { clave, ESTADOS, REVISIONES } from "../util";
+import { AlertaAvatar } from "./Avatar";
 
 export const Crit = ({ v }) => (v ? <span className={`badge crit-${v}`}>{v}</span> : <span className="tenue">—</span>);
 export const Estado = ({ v }) => <span className={`badge est-${v}`}>{ESTADOS[v] || v}</span>;
@@ -17,6 +18,7 @@ export function Campo({ etiqueta, ayuda, className = "", children }) {
 
 export function MsgError({ e }) {
   if (!e) return null;
+  if (e.status === 403) return <AlertaAvatar tipo="error" pose="brazos">{e.message || String(e)}</AlertaAvatar>;
   return <div className="alerta error">{e.message || String(e)}</div>;
 }
 

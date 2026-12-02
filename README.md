@@ -68,6 +68,23 @@ Nadie escribe destinatarios al enviar: salen del cliente del caso.
 - Copia fija, copia oculta, plazo y marca TLP: variables `CORREO_*` del `.env`.
 - Imágenes: `backend/app/recursos_correo` (`banner.png`, `logo.png`).
 
+## Avatar de Wexler
+
+Decoración con el avatar de la marca (imágenes WebP livianas, sin cargar nada de Internet). Cada pose dice siempre lo mismo:
+
+| Dónde | Pose |
+|---|---|
+| Ingreso | Al lado de la tarjeta, flotando y siguiendo el ratón. Señala el formulario; se voltea mientras se escribe la contraseña; trabaja mientras valida y cruza los brazos si hay un error. El 20 de julio y el 7 de agosto saluda con la bandera de Colombia (también en Inicio). Se oculta en pantallas angostas |
+| Inicio | La cabeza junto al saludo «Hola, …» |
+| Sin alertas por tratar, sin casos por revisar, ningún caso fuera del SLA | Pulgar arriba: «Todo al día» |
+| Búsquedas sin resultados | Señalando: «Pruebe con otros filtros» |
+| Aún no hay informes | Trabajando |
+| Caso registrado / informe marcado como final | Victoria / con el escudo |
+| Página que no existe o sin acceso, acción sin permiso | De espaldas / brazos cruzados |
+| Falla de GLPI en el caso | Con el celular |
+
+No sale en las presentaciones, el Word ni el correo al cliente. Las imágenes son decorativas: los lectores de pantalla las omiten. En modo noche llevan un halo claro.
+
 ## Evidencias y adjuntos
 
 - **Evidencia:** imagen PNG o JPG; sale dentro del recuadro *Evidencias* de la plantilla: en la pestaña *Notificación* (y al copiarla) y en el borrador de Outlook. Se puede pegar un recorte con Ctrl+V. Se guarda sin metadatos (autor, equipo, ubicación). Cada evidencia admite una **descripción** (hasta 300 caracteres: qué muestra la imagen), que sale debajo de ella en la plantilla, el correo y GLPI; se escribe antes de cargarla y se puede corregir después.

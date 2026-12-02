@@ -4,6 +4,7 @@ import { api, token } from "../api";
 import { useAuth } from "../auth";
 import Adjuntos, { descargar, enviarEstado, peso } from "../components/Adjuntos";
 import CambioEstado from "../components/CambioEstado";
+import { AlertaAvatar } from "../components/Avatar";
 import { Confirmar, Crit, Dato, Estado, MsgError, Revision } from "../components/Ui";
 import { copiarHtml, copiarTexto, duracion, ESTADOS, ESTADOS_GLPI, fechaHora, infoGlpi } from "../util";
 
@@ -16,7 +17,8 @@ export default function CasoDetalle() {
   const [tab, setTab] = useState("vista");
   const [comentario, setComentario] = useState("");
   const [tipoCom, setTipoCom] = useState("comentario");
-  const [msg, setMsg] = useState(state?.creado ? "Caso registrado correctamente." : null);
+const CREADO = "Caso registrado correctamente.";
+  const [msg, setMsg] = useState(state?.creado ? CREADO : null);
   const [error, setError] = useState(state?.errorArchivos ? new Error(state.errorArchivos) : null);
   const [glpi, setGlpi] = useState({ activo: false });
   const [publicar, setPublicar] = useState(false);
@@ -135,7 +137,7 @@ export default function CasoDetalle() {
         </Confirmar>
       )}
       {nuevoEstado && <CambioEstado caso={c} estado={nuevoEstado} onAceptar={cambiarEstado} onCerrar={() => setNuevoEstado(null)} />}
-      {msg && <div className="alerta ok">{msg}</div>}
+      {msg && <AlertaAvatar pose={msg === CREADO ? "victoria" : null}>{msg}</AlertaAvatar>}
       <MsgError e={error} />
 
       <div className="grid detalle-caso">
@@ -243,7 +245,7 @@ export default function CasoDetalle() {
           {glpi.activo && (
             <div className="panel">
               <h2>GLPI</h2>
-              {c.glpi_error && <div className="alerta error">{c.glpi_error}</div>}
+              {c.glpi_error && <AlertaAvatar tipo="error" pose="celular">{c.glpi_error}</AlertaAvatar>}
               {c.glpi_ticket_id ? (
                 <>
                   <p style={{ marginTop: 0 }}>Ticket <b>{c.glpi_ticket_id}</b> · {ESTADOS_GLPI[c.glpi_estado] || "estado desconocido"}

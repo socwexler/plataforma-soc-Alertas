@@ -3,6 +3,7 @@ import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { api } from "../api";
 import { useAuth } from "../auth";
 import { Campo, Crit, Modal, MsgError, Paginador } from "../components/Ui";
+import { Vacio } from "../components/Avatar";
 import { duracion, ESTADOS_GLPI, fechaHora, infoGlpi, num, ZONA } from "../util";
 
 export const ESTADOS_ALERTA = { POR_REPORTAR: "Por reportar", EN_GESTION: "En gestión", REPORTADA: "Reportada", CERRADA_GLPI: "Cerrada en GLPI" };
@@ -109,7 +110,9 @@ export default function Alertas() {
         {integ?.ultima && <p className="tenue" style={{ margin: "-4px 0 12px" }}>Última búsqueda en GLPI: {fechaHora(integ.ultima)} · se busca cada {integ.minutos} min</p>}
 
         {!d ? <div className="vacio">Cargando…</div> : !d.items.length ? (
-          <div className="vacio">{f.vista === "pendientes" ? "No hay alertas por tratar." : "No hay alertas en esta vista."}</div>
+          f.vista === "pendientes"
+            ? <Vacio pose="pulgar" titulo="No hay alertas por tratar">Todo al día: las nuevas aparecerán aquí cuando el SIEM las envíe a GLPI.</Vacio>
+            : <Vacio pose="senala" titulo="No hay alertas en esta vista">Pruebe con otra vista o con otros filtros.</Vacio>
         ) : (
           <div className="tabla-scroll">
             <table className="tabla">

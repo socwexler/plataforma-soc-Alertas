@@ -3,6 +3,7 @@ import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { api } from "../api";
 import { useAuth } from "../auth";
 import { Campo, Crit, Estado, MsgError, Paginador, Revision } from "../components/Ui";
+import { Vacio } from "../components/Avatar";
 import { CRITICIDADES, duracion, ESTADOS, ESTADOS_GLPI, fechaHora, REVISIONES } from "../util";
 
 const FILTROS = ["q", "cliente_id", "analista_id", "servicio", "estado", "criticidad", "tactica_id", "revision", "anulados", "desde", "hasta"];
@@ -99,7 +100,9 @@ export default function Casos() {
                   <td className="num">{c.glpi_ticket_id || "—"}{c.glpi_estado && <div className="tenue" style={{ fontSize: 12 }}>{ESTADOS_GLPI[c.glpi_estado]}</div>}</td>
                 </tr>
               ))}
-              {!cargando && !datos.items.length && <tr><td colSpan={10} className="vacio">No hay casos con esos filtros.</td></tr>}
+              {!cargando && !datos.items.length && <tr><td colSpan={10}>{sp.get("revision") === "PENDIENTE" && [...sp.keys()].length === 1
+                ? <Vacio pose="pulgar" titulo="No hay casos por revisar">Todo al día.</Vacio>
+                : <Vacio pose="senala" titulo="No hay casos con esos filtros">Pruebe con otros filtros o use «Limpiar filtros».</Vacio>}</td></tr>}
             </tbody>
           </table>
         </div>

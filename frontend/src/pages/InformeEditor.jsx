@@ -6,9 +6,11 @@ import { imagenesPegadas } from "../components/Adjuntos";
 import { ImagenPrivada, subirImagen } from "../components/Imagen";
 import TraerSharePoint from "../components/SharePoint";
 import { Campo, MsgError } from "../components/Ui";
+import { AlertaAvatar } from "../components/Avatar";
 import { duracion, fechaHora, num } from "../util";
 
 const CRITS = ["Crítica", "Alta", "Media", "Baja"];
+const FINAL_OK = "Informe marcado como final.";
 const NOMBRE_ANEXO = { paises_entrantes: "Países entrantes", paises_salientes: "Países salientes", puertos: "Puertos no comunes",
   ips: "Ataques IPS", fuentes: "Fuentes integradas (SOC)", fuentes_noc: "Fuentes integradas (NOC)", eps_actual: "EPS del periodo", eps: "Histórico de EPS" };
 // El EPS del periodo no es un anexo guardado: es el «Promedio de EPS» de los datos del servicio (lo llena el archivo de una columna)
@@ -157,7 +159,7 @@ export default function InformeEditor() {
           </div>
         ))}</div>
       </div>
-      {msg && <div className="alerta ok">{msg}</div>}
+      {msg && <AlertaAvatar pose={msg === FINAL_OK ? "escudo" : null}>{msg}</AlertaAvatar>}
       <MsgError e={error} />
       {final && <div className="alerta aviso">Informe final: las cifras quedaron congeladas el {fechaHora(inf.metricas.calculado_en)} y no se puede editar.</div>}
 
@@ -294,7 +296,7 @@ export default function InformeEditor() {
         <div className="acciones">
           {puede("informes.cerrar") && !final && (
             <button className="btn" disabled={!!ocupado} onClick={() => window.confirm("Al marcarlo como final se congelan las cifras y ya no se puede editar. ¿Continuar?") &&
-              accion("estado", () => conGuardado(() => api(`/informes/${id}/estado`, { metodo: "POST", datos: { estado: "FINAL" } })), "Informe marcado como final.")}>Marcar como final</button>
+              accion("estado", () => conGuardado(() => api(`/informes/${id}/estado`, { metodo: "POST", datos: { estado: "FINAL" } })), FINAL_OK)}>Marcar como final</button>
           )}
           {puede("informes.cerrar") && final && (
             <button className="btn" disabled={!!ocupado} onClick={() => accion("estado", () => api(`/informes/${id}/estado`, { metodo: "POST", datos: { estado: "BORRADOR" } }), "El informe volvió a borrador.")}>Volver a borrador</button>

@@ -3,6 +3,7 @@ import { Link, useSearchParams } from "react-router-dom";
 import { api } from "../api";
 import { useAuth } from "../auth";
 import { AccionesFila, Campo, Confirmar, Crit, Dato, Modal, MsgError, Paginador } from "../components/Ui";
+import { Vacio } from "../components/Avatar";
 import { CRITICIDADES, fecha, num } from "../util";
 
 const TAMANO = 50;
@@ -109,7 +110,7 @@ export default function BaseConocimiento() {
                     onEliminar={puede("kb.eliminar") ? () => setConfirmar({ tipo: "eliminar", cu }) : null} /></td>}
                 </tr>
               ))}
-              {!datos.items.length && <tr><td colSpan={esN2 ? 8 : 7} className="vacio">Sin resultados.</td></tr>}
+              {!datos.items.length && <tr><td colSpan={esN2 ? 8 : 7}><Vacio pose="senala" titulo="Sin resultados">Pruebe con otra palabra o con otros filtros.</Vacio></td></tr>}
             </tbody>
           </table>
         </div>

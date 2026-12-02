@@ -20,6 +20,7 @@ import Alertas from "./pages/Alertas";
 import Informes from "./pages/Informes";
 import InformeEditor from "./pages/InformeEditor";
 import Presentacion from "./pages/Presentacion";
+import { NoEncontrada } from "./components/Avatar";
 import "./styles.css";
 
 function Rutas() {
@@ -46,7 +47,7 @@ function Rutas() {
         {puede("usuarios.admin") && <Route path="usuarios" element={<Usuarios />} />}
         {puede("usuarios.admin") && <Route path="cambios" element={<Cambios />} />}
         {puede("config.admin") && <Route path="configuracion" element={<Configuracion />} />}
-        <Route path="*" element={<Navigate to="/" replace />} />
+        <Route path="*" element={<NoEncontrada />} />
       </Route>
     </Routes>
   );

@@ -60,6 +60,44 @@
 .login-pie { display: flex; gap: 8px; padding-top: 14px; border-top: 1px solid rgba(124, 58, 237, .15); color: #6b5a96; font-size: 13px; }
 .login-pie i { opacity: .6; font-style: normal; }
 
+/* ---------- avatar de Wexler al lado de la tarjeta ---------- */
+.login-escena { position: relative; z-index: 1; display: flex; align-items: flex-end; justify-content: center; width: min(1300px, 100%); }
+.login-escena .login-caja { flex: 0 1 1040px; }
+.login-mascota { position: relative; z-index: 2; flex: 0 0 250px; height: 470px; margin: 0 0 -6px -34px; pointer-events: none;
+  animation: masc-entra 1s cubic-bezier(.34, 1.56, .64, 1) .35s both; }
+.masc-movil { --mx: 0; --my: 0; position: absolute; inset: 0; transition: transform .25s ease-out;
+  transform: translate(calc(var(--mx) * 12px), calc(var(--my) * 9px)) rotate(calc(var(--mx) * 2.5deg)); }
+.masc-halo { position: absolute; left: 50%; top: 46%; width: 330px; height: 330px; translate: -50% -50%; border-radius: 50%; filter: blur(8px);
+  background: radial-gradient(circle, rgba(239, 68, 68, .6) 0%, rgba(168, 85, 247, .5) 40%, transparent 70%); animation: masc-pulso 4.5s ease-in-out infinite; }
+.masc-anillo { position: absolute; left: 50%; top: 46%; width: 300px; height: 300px; translate: -50% -50%; border-radius: 50%;
+  border: 1.5px dashed rgba(233, 213, 255, .6); animation: masc-giro 26s linear infinite; }
+.masc-anillo.dos { width: 360px; height: 360px; border: 1px solid transparent; border-top-color: rgba(244, 63, 94, .75); border-right-color: rgba(196, 132, 252, .5);
+  animation-duration: 9s; animation-direction: reverse; }
+.masc-flota { position: absolute; inset: 0; animation: masc-flota 5s ease-in-out infinite; }
+.masc-flota img { position: absolute; left: 50%; bottom: 28px; height: 400px; width: auto; translate: -50% 0; opacity: 0; transform: scale(.86) translateY(14px);
+  filter: drop-shadow(0 0 1.5px rgba(255, 255, 255, .9)) drop-shadow(0 18px 26px rgba(10, 4, 30, .55));
+  transition: opacity .3s ease, transform .55s cubic-bezier(.34, 1.56, .64, 1); user-select: none; }
+.masc-flota img.espejo { transform: scale(.86) translateY(14px) scaleX(-1); }
+.masc-flota img.activa { opacity: 1; transform: none; }
+.masc-flota img.espejo.activa { transform: scaleX(-1); }
+.masc-sombra { position: absolute; left: 50%; bottom: 8px; width: 150px; height: 22px; translate: -50% 0; border-radius: 50%;
+  background: radial-gradient(rgba(5, 2, 15, .55), transparent 70%); animation: masc-sombra 5s ease-in-out infinite; }
+.masc-globo { position: absolute; top: 6px; right: 150px; width: max-content; max-width: 210px; padding: 10px 14px; border-radius: 16px 16px 4px 16px;
+  background: #fff; color: #2e1065; font-size: 13px; font-weight: 600; line-height: 1.35; box-shadow: 0 14px 30px rgba(10, 4, 30, .35);
+  transform-origin: 100% 100%; animation: masc-globo .45s cubic-bezier(.34, 1.56, .64, 1) both; }
+.masc-globo::after { content: ""; position: absolute; right: -7px; bottom: 6px; border: 8px solid transparent; border-left-color: #fff; border-bottom-color: #fff; }
+@keyframes masc-entra { from { opacity: 0; transform: translateX(80px) rotate(8deg); } }
+@keyframes masc-flota { 50% { transform: translateY(-12px); } }
+@keyframes masc-sombra { 50% { transform: scale(.78); opacity: .7; } }
+@keyframes masc-pulso { 50% { transform: scale(1.08); opacity: .8; } }
+@keyframes masc-giro { to { rotate: 360deg; } }
+@keyframes masc-globo { from { opacity: 0; transform: scale(.6) translateY(8px); } }
+@media (max-width: 1120px) { .login-mascota { display: none; } }
+@media (prefers-reduced-motion: reduce) {
+  .login-mascota, .masc-halo, .masc-anillo, .masc-flota, .masc-sombra, .masc-globo { animation: none; }
+  .masc-movil { transform: none; }
+}
+
 @media (max-width: 960px) {
   .login-caja { grid-template-columns: 1fr; border-radius: 24px; }
   .login-lado { padding: 28px; }

@@ -214,6 +214,17 @@ table.tabla { width: 100%; border-collapse: separate; border-spacing: 0; }
 
 .acciones { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
 .vacio { text-align: center; color: var(--tenue); padding: 32px; }
+/* Avatar de Wexler (components/Avatar.jsx). En modo noche, un halo claro para que el contorno negro no se pierda. */
+.avatar { display: block; width: auto; flex-shrink: 0; user-select: none; animation: avatar-entra .35s ease-out both; }
+[data-tema="oscuro"] .avatar { filter: drop-shadow(0 0 1px rgba(255, 255, 255, .55)) drop-shadow(0 6px 14px rgba(0, 0, 0, .35)); }
+@keyframes avatar-entra { from { opacity: 0; transform: translateY(6px); } }
+@media (prefers-reduced-motion: reduce) { .avatar { animation: none; } }
+.vacio-avatar { display: flex; align-items: center; justify-content: center; gap: 22px; padding: 26px 16px; text-align: left; color: var(--tenue); }
+.vacio-avatar b { display: block; color: var(--texto); font-size: 1.1rem; margin-bottom: 4px; }
+.vacio-avatar p { margin: 0 0 10px; max-width: 46ch; }
+.alerta.con-avatar { display: flex; align-items: center; gap: 14px; padding-top: 6px; padding-bottom: 6px; }
+.saludo { display: flex; align-items: center; gap: 14px; }
+@media (max-width: 600px) { .vacio-avatar { flex-direction: column; text-align: center; } .saludo .avatar { height: 48px !important; } }
 .tenue { color: var(--tenue); }
 .pre { white-space: pre-wrap; word-break: break-word; line-height: 1.5; }
 .log { background: var(--log-bg); color: var(--log-tx); padding: 12px; border-radius: 10px; max-height: 320px; overflow: auto; font-size: 12px; }

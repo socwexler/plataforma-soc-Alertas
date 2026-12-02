@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { api } from "../api";
 import { useAuth } from "../auth";
 import { Crit, Estado, MsgError } from "../components/Ui";
+import { Avatar, fiestaPatria } from "../components/Avatar";
 import { duracion, ESTADOS, fechaHora, num, textoSla } from "../util";
 
 export default function Inicio() {
@@ -22,9 +23,12 @@ export default function Inicio() {
   return (
     <>
       <div className="cabecera">
-        <div>
-          <h1>Hola, {usuario.nombre.split(" ")[0]}</h1>
-          <p>Resumen de la operación de los últimos 30 días.</p>
+        <div className="saludo">
+          <Avatar pose={fiestaPatria() ? "bandera" : "cabeza"} alto={64} />
+          <div>
+            <h1>Hola, {usuario.nombre.split(" ")[0]}</h1>
+            <p>{fiestaPatria() ? "¡Feliz día de la independencia! " : ""}Resumen de la operación de los últimos 30 días.</p>
+          </div>
         </div>
         {puede("casos.crear") && <Link className="btn primario" to="/casos/nuevo">+ Registrar caso</Link>}
       </div>

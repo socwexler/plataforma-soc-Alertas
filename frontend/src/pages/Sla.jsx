@@ -3,6 +3,7 @@ import { Link, useSearchParams } from "react-router-dom";
 import { api } from "../api";
 import { BarraCelda, Columnas, Leyenda, SERIE } from "../components/Graficos";
 import { Campo, Crit, MsgError } from "../components/Ui";
+import { Vacio } from "../components/Avatar";
 import { CRITICIDADES, duracion, fechaHora, isoCol, num, textoSla } from "../util";
 
 const iso = isoCol;   // fecha de Colombia: después de las 7 p. m. la de UTC ya es mañana
@@ -173,7 +174,7 @@ export default function Sla() {
                       <td className="num" style={{ color: "var(--alta-tx)" }}><b>+{exceso(c.exceso_minutos)}</b></td>
                     </tr>
                   ))}
-                  {!d.fuera.length && <tr><td colSpan={9} className="vacio">Ningún caso fuera del SLA en el periodo.</td></tr>}
+                  {!d.fuera.length && <tr><td colSpan={9}><Vacio pose="pulgar" titulo="Ningún caso fuera del SLA en el periodo" alto={110} /></td></tr>}
                 </tbody>
               </table>
             </div>

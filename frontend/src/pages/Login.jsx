@@ -1,6 +1,12 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useAuth } from "../auth";
 import Isotipo from "../components/Isotipo";
+import { fiestaPatria } from "../components/Avatar";
+import bandera from "../assets/avatar/ingreso/bandera.webp";
+import brazos from "../assets/avatar/ingreso/brazos.webp";
+import espalda from "../assets/avatar/ingreso/espalda.webp";
+import senala from "../assets/avatar/ingreso/senala.webp";
+import trabajo from "../assets/avatar/ingreso/trabajo.webp";
 import "../login.css";
 
 // Mismo diseño del ingreso de CYWEX (vulnerabilidades). Las cuentas las crea el administrador: no hay registro.
@@ -41,6 +47,32 @@ function Ilustracion() {
   );
 }
 
+// Avatar de Wexler al lado de la tarjeta: reacciona a lo que pasa en el formulario.
+const MASCOTA = {
+  senala: { src: senala, globo: "¡Hola! Ingrese aquí sus credenciales.", espejo: true },   // señala hacia el formulario
+  bandera: { src: bandera, globo: "¡Feliz día de la independencia!" },
+  espalda: { src: espalda, globo: "Tranquilo, no miro su contraseña." },
+  trabajo: { src: trabajo, globo: "Validando…" },
+  brazos: { src: brazos, globo: "Algo no coincide. Revise sus datos." },
+};
+
+function Mascota({ pose, refMovil }) {
+  return (
+    <div className="login-mascota" aria-hidden="true">
+      <div className="masc-movil" ref={refMovil}>
+        <div className="masc-halo" /><div className="masc-anillo" /><div className="masc-anillo dos" />
+        <div className="masc-flota">
+          {Object.entries(MASCOTA).map(([k, m]) => (
+            <img key={k} src={m.src} alt="" draggable="false" className={`${k === pose ? "activa" : ""}${m.espejo ? " espejo" : ""}`} />
+          ))}
+        </div>
+        <div className="masc-sombra" />
+      </div>
+      <div className="masc-globo" key={pose}>{MASCOTA[pose].globo}</div>
+    </div>
+  );
+}
+
 export default function Login() {
   const { entrar } = useAuth();
   const [inicial] = useState(leer);
@@ -51,6 +83,17 @@ export default function Login() {
   const [ayuda, setAyuda] = useState(false);
   const [error, setError] = useState(null);
   const [enviando, setEnviando] = useState(false);
+  const [enClave, setEnClave] = useState(false);
+  const movil = useRef(null);
+  const [fiesta] = useState(() => fiestaPatria());
+  const pose = error ? "brazos" : enviando ? "trabajo" : enClave ? "espalda" : fiesta ? "bandera" : "senala";
+  // el avatar sigue el puntero (sin volver a pintar React: solo dos variables CSS)
+  const seguir = (e) => {
+    const m = movil.current;
+    if (!m) return;
+    m.style.setProperty("--mx", (e.clientX / window.innerWidth * 2 - 1).toFixed(3));
+    m.style.setProperty("--my", (e.clientY / window.innerHeight * 2 - 1).toFixed(3));
+  };
 
   const enviar = async (e) => {
     e.preventDefault();
@@ -62,7 +105,8 @@ export default function Login() {
   };
 
   return (
-    <div className="login">
+    <div className="login" onPointerMove={seguir}>
+      <div className="login-escena">
       <div className="login-caja">
         <div className="login-forma">
           <div className="login-marca"><Isotipo className="login-isotipo" /><h1>Plataforma <span>SOC</span></h1></div>
@@ -70,13 +114,14 @@ export default function Login() {
           <form onSubmit={enviar}>
             <label className="login-campo">
               <Icono><circle cx="12" cy="8" r="4" /><path d="M4 20c1.2-4 4.3-6 8-6s6.8 2 8 6" /></Icono>
-              <input aria-label="Usuario" placeholder="Usuario" autoFocus={!inicial} value={u} onChange={(e) => setU(e.target.value)}
+              <input aria-label="Usuario" placeholder="Usuario" autoFocus={!inicial} value={u} onChange={(e) => { setU(e.target.value); setError(null); }}
                      autoComplete="username" autoCapitalize="none" spellCheck={false} required />
             </label>
             <label className="login-campo">
               <Icono><rect x="5" y="11" width="14" height="9" rx="2" /><path d="M8 11V8a4 4 0 0 1 8 0v3" /></Icono>
               <input aria-label="Contraseña" placeholder="Contraseña" autoFocus={!!inicial} type={ver ? "text" : "password"} value={p}
-                     onChange={(e) => setP(e.target.value)} autoComplete="current-password" required />
+                     onChange={(e) => { setP(e.target.value); setError(null); }} onFocus={() => setEnClave(true)} onBlur={() => setEnClave(false)}
+                     autoComplete="current-password" required />
               <button type="button" onClick={() => setVer(!ver)} aria-label={ver ? "Ocultar contraseña" : "Mostrar contraseña"}>
                 {ver
                   ? <Icono><path d="M3 3l18 18" /><path d="M10.6 5.1A10.7 10.7 0 0 1 12 5c7 0 10.5 7 10.5 7a13.2 13.2 0 0 1-3.1 4.1M6.6 6.6C3.5 8.6 1.5 12 1.5 12S5 19 12 19a10.6 10.6 0 0 0 4.1-.8" /><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2" /></Icono>
@@ -98,6 +143,8 @@ export default function Login() {
           <p>Servicios de NG SOC, detección de vulnerabilidades, inteligencia de amenazas y protección de marca, aseguramiento mediante guías de hardening.</p>
           <div className="login-pie">Wexler<i aria-hidden="true">•</i>Monitoreo 7x24</div>
         </aside>
+      </div>
+      <Mascota pose={pose} refMovil={movil} />
       </div>
     </div>
   );
