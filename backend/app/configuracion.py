@@ -100,7 +100,7 @@ GRUPOS: dict[str, dict] = {
         C("fortisiem_clave", "Contraseña", "secreto"),
         C("fortisiem_verificar_ssl", "Verificar el certificado", "si_no"),
     ]},
-    "sharepoint": {"titulo": "SharePoint (anexos del informe)",
+    "sharepoint": {"titulo": "SharePoint (anexos del informe y bitácora de respaldo)",
                    "url": ("sharepoint_login_url", "sharepoint_graph_url", "sharepoint_tenant", "sharepoint_cliente_id"), "campos": [
         C("sharepoint_modo", "Origen", "opcion", opciones=["no", "carpeta", "graph"],
           nombres={"no": "Desactivado", "carpeta": "Carpeta sincronizada (montada en /sharepoint)", "graph": "SharePoint (Microsoft Graph)"}),
@@ -116,6 +116,10 @@ GRUPOS: dict[str, dict] = {
             ("eps", "EPS", "nombre o número con que empieza, p. ej. 04"), ("fuentes", "Fuentes integradas", "p. ej. 07"),
             ("paises_entrantes", "Países entrantes", "p. ej. 10"), ("paises_salientes", "Países salientes", "p. ej. 12"),
             ("puertos", "Puertos", "p. ej. 14"), ("ips", "Ataques IPS", "p. ej. 15"))],
+        C("sharepoint_carpeta_bitacora", "Bitácora de respaldo · carpeta", "texto",
+          ayuda="dentro de la carpeta base; se crea si no existe. Un Excel por mes: BITACORA_AAAA-MM.xlsx"),
+        C("bitacora_respaldo_minutos", "Bitácora de respaldo · revisar cada (minutos)", "entero", min=0, max=1440,
+          ayuda="solo envía los meses que cambiaron; 0 = no se envía"),
     ]},
 }
 _CAMPOS = {c["clave"]: (g, c) for g, d in GRUPOS.items() for c in d["campos"]}

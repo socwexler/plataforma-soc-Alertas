@@ -4,6 +4,7 @@ import { api } from "../api";
 import { useAuth } from "../auth";
 import { Campo, Confirmar, Modal, MsgError } from "../components/Ui";
 import PasosSharePoint from "../components/PasosSharePoint";
+import BitacoraRespaldo from "../components/BitacoraRespaldo";
 import { copiarTexto, duracion, fecha, fechaHora, num, olvidarGlpi } from "../util";
 
 const PESTANAS = [["sistema", "Estado"], ["general", "General"], ["correo_cliente", "Correo al cliente"], ["avisos", "Avisos internos"],
@@ -14,7 +15,7 @@ const INTRO = {
   avisos: "Correos automáticos solo para el equipo de Wexler: casos por revisar, devueltos y fallas de GLPI. Llevan número, cliente, alerta y criticidad, sin el detalle del caso.",
   glpi: "Integración de tickets con GLPI 10 u 11 (API «Legacy»). El estado del ticket sigue al del caso según lo que elija abajo.",
   fortisiem: "Guarda y prueba la conexión. Por ahora los anexos se siguen cargando por archivo en cada informe.",
-  sharepoint: "Anexos del informe en las carpetas de SharePoint: se traen de allá o se envían los cargados en el informe (nunca se borra nada). «Carpeta sincronizada» usa la carpeta de OneDrive montada en el equipo (SHAREPOINT_CARPETA_LOCAL en el .env); «Microsoft Graph» necesita una aplicación de Entra ID con Sites.Selected y rol write sobre el sitio.",
+  sharepoint: "Anexos del informe en las carpetas de SharePoint: se traen de allá o se envían los cargados en el informe; y la bitácora Excel de respaldo, que se envía sola (nunca se borra nada). «Carpeta sincronizada» usa la carpeta de OneDrive montada en el equipo (SHAREPOINT_CARPETA_LOCAL en el .env); «Microsoft Graph» necesita una aplicación de Entra ID con Sites.Selected y rol write sobre el sitio.",
 };
 
 function Entrada({ c, valor, onCambio, borrar, onBorrar }) {
@@ -280,6 +281,7 @@ export default function Configuracion() {
       {tab === "conexiones" && <Conexiones />}
       {tab === "claves" && <Claves />}
       {tab === "sharepoint" && grupos && <PasosSharePoint version={grupos} />}
+      {tab === "sharepoint" && grupos && <BitacoraRespaldo version={grupos} />}
       {g && (
         <Grupo key={g.grupo} g={g} onGuardado={setGrupos}>
           {tab === "avisos" && <Avisos />}

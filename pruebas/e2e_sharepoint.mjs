@@ -57,7 +57,7 @@ const est = async () => (await j(T.LIDER, "/config/sharepoint/estado"))[1];
 [s, r] = await j(T.LIDER, "/config/sharepoint/estado"); ver("guía: montada y sin activar", s === 200 && r.modo === "no" && r.carpeta_montada === true && r.carpetas.eps === "04" && r.nombres.ips === "Ataques IPS" && Object.values(r.graph).every(x => x === false), r);
 
 // ---------- carpeta sincronizada
-[s, r] = await put({ sharepoint_modo: "carpeta", sharepoint_ruta: "no-existe" }); ver("guarda modo carpeta", s === 200, r);
+[s, r] = await put({ sharepoint_modo: "carpeta", sharepoint_ruta: "no-existe", bitacora_respaldo_minutos: 0 });   // la bitácora de respaldo se prueba en e2e_bitacora ver("guarda modo carpeta", s === 200, r);
 ver("guía: carpeta base inexistente", (await est()).carpeta_base_existe === false);
 [s, r] = await j(T.LIDER, "/config/sharepoint/probar", "POST"); ver("avisa carpeta base inexistente", s === 502 && /No se encuentra la carpeta/.test(r.detail), r);
 ver("ruta base no sale de la carpeta", (await put({ sharepoint_ruta: "../../etc" }))[0] === 200 && (await j(T.LIDER, "/config/sharepoint/probar", "POST"))[0] === 502);

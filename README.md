@@ -429,6 +429,19 @@ Seguridad:
 
 ## Respaldo
 
+### Bitácora Excel de respaldo (en SharePoint)
+
+Mientras la plataforma se pone a prueba (decisión del 2026-12-07), cada caso queda también en una bitácora Excel en SharePoint:
+
+- **Un archivo por mes**, `BITACORA_AAAA-MM.xlsx` (mes calendario de la *Fecha* del caso), en la carpeta *Bitácora de respaldo* (Configuración → SharePoint; por defecto `Bitacora plataforma SOC`, dentro de la carpeta base; se crea si no existe).
+- **Mismo formato de la bitácora del SOC**: hoja `BITACORA` con el encabezado en la fila 5 y las mismas columnas (número, cliente, fecha, analista, alerta… estado, acciones del cliente y *Comentario N2* con los comentarios del caso). Los casos NOC van en `BITACORA NOC` y los anulados en `ANULADOS` (con quién, cuándo y por qué). Se puede volver a importar con **Importar bitácora**.
+- **Se mantiene al día**: cada *N* minutos (10 por defecto; 0 = apagado) se envían solo los meses que cambiaron (caso nuevo, editado, con otro estado, comentado o anulado). Lo que no se ve en la bitácora, como la sincronización de GLPI, no reenvía nada. El archivo del mes se **reemplaza** (SharePoint guarda la versión anterior) y **nunca se borra nada**.
+- Usa la misma conexión de los anexos (carpeta sincronizada o Microsoft Graph con el rol *write*). Si falla, el mes queda con el error y se reintenta en el siguiente ciclo.
+- En Configuración → SharePoint (Líder y Admin): estado de cada mes, **Enviar ahora** y **Descargar** el Excel de un mes (queda en la auditoría). La descarga funciona aunque SharePoint no esté activo.
+- Es texto: no lleva las evidencias ni los adjuntos. Las alertas que todavía no son caso no van (siguen en GLPI).
+
+### Base de datos
+
 ```bash
 # respaldo diario recomendado (cron)
 docker compose exec -T db pg_dump -U soc -Fc soc > respaldo_soc_$(date +%F).dump

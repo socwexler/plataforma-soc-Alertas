@@ -213,7 +213,8 @@ class Graph:
         return r
 
     def crear_carpeta(self, partes: list[str], nombre: str):
-        url = f"{self.base}/drives/{self.drive}/root:/{quote(self._ruta_drive(partes))}:/children"
+        padre = self._ruta_drive(partes)
+        url = f"{self.base}/drives/{self.drive}/root:/{quote(padre)}:/children" if padre else f"{self.base}/drives/{self.drive}/root/children"
         r = self._escribir("POST", url, json={"name": nombre, "folder": {}, "@microsoft.graph.conflictBehavior": "fail"})
         if r.status_code not in (200, 201, 409):   # 409: ya existe
             raise ErrorSP(f"No se pudo crear la carpeta {nombre} en SharePoint ({r.status_code})")

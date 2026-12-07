@@ -386,6 +386,20 @@ class AnexoArchivo(Base):
     error: Mapped[str | None] = mapped_column(Text)                  # último intento fallido
 
 
+class BitacoraRespaldo(Base):
+    """Bitácora Excel de respaldo enviada a SharePoint (bitacora.py): un archivo por mes de fecha_bitacora.
+    `huella` es la del contenido enviado: el mes solo se reenvía cuando cambia lo que se ve en la bitácora."""
+    __tablename__ = "bitacora_respaldo"
+
+    mes: Mapped[date] = mapped_column(Date, primary_key=True)      # primer día del mes
+    huella: Mapped[str | None] = mapped_column(String(64))
+    casos: Mapped[int] = mapped_column(Integer, default=0)
+    enviado_en: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    intento_en: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    ruta: Mapped[str | None] = mapped_column(String(600))           # dónde quedó en SharePoint
+    error: Mapped[str | None] = mapped_column(Text)                  # último intento fallido
+
+
 class Configuracion(Base):
     """Parámetros cambiados desde la pantalla. Los secretos van cifrados (ver configuracion.py)."""
     __tablename__ = "configuracion"

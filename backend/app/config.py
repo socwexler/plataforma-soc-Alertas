@@ -102,6 +102,9 @@ class Settings(BaseSettings):
     sharepoint_carpeta_paises_salientes: str = "12"
     sharepoint_carpeta_puertos: str = "14"
     sharepoint_carpeta_ips: str = "15"
+    # Bitácora Excel de respaldo (bitacora.py): carpeta dentro de la base (se crea si falta) y cada cuánto se revisa (0 = no)
+    sharepoint_carpeta_bitacora: str = "Bitacora plataforma SOC"
+    bitacora_respaldo_minutos: int = 10
 
     @property
     def sla_objetivos(self) -> dict[str, int]:
