@@ -393,6 +393,22 @@ def _escribir(ctx: dict, paginas: dict | None) -> tuple[bytes, list]:
             filas = [["Táctica"] + ctx["cortas"]] + [[x["tactica"]] + [n(v) if v else "–" for v in x["valores"]] for x in d["tacticas"][:14]]
             w.tabla(filas, [2.6] + [1.3] * 3, "Eventos por táctica MITRE ATT&CK", numericas=(1, 2, 3))
 
+    z = ctx.get("noc_zabbix")
+    if z:
+        w.titulo(1, "Gestión de eventos de NOC (Zabbix)")
+        w.parrafos(t.get("noc_zabbix", ""))
+        cz = [p["corta"] for p in z["periodos"]]
+        w.imagen(gp.columnas(cz, [(c, gp.COLOR_CRIT[c], [p["criticidad"][c] for p in z["periodos"]]) for c in CRITS]),
+                 5.6, "Eventos NOC de Zabbix por criticidad en los tres últimos periodos")
+        filas = [["Criticidad"] + cz] + [[c] + [n(p["criticidad"][c]) for p in z["periodos"]] for c in reversed(CRITS)] \
+            + [["Total"] + [n(p["total"]) for p in z["periodos"]]]
+        w.tabla(filas, [2.0] + [1.5] * len(cz), "Eventos NOC de Zabbix por criticidad", numericas=tuple(range(1, len(cz) + 1)), negrita_ultima=True)
+        if ctx["noc_top"]:
+            w.titulo(2, f"Top {len(ctx['noc_top'])} de alertas de Zabbix")
+            w.imagen(gp.barras_h([(x["nombre"], x["total"]) for x in ctx["noc_top"]]), ANCHO,
+                     f"Alertas más recurrentes del periodo ({n(z['total'])} eventos en {n(z['alertas_distintas'])} alertas distintas)")
+        w.nota("La información complementaria se encuentra en el anexo de eventos NOC.")
+
     if "estado" in ctx["num"]:
         w.titulo(1, "Estado del servicio")
         f = ctx["fuentes"]
@@ -402,6 +418,17 @@ def _escribir(ctx: dict, paginas: dict | None) -> tuple[bytes, list]:
             if f and f.get("por_tipo"):
                 w.imagen(gp.barras_h([(x["tipo"], x["total"]) for x in f["por_tipo"][:10]], ancho_pulg=5.5), 5.0,
                          "Fuentes integradas por proveedor")
+        fn = ctx.get("fuentes_noc")
+        if fn:
+            w.titulo(2, "Fuentes NOC")
+            w.parrafos(t.get("fuentes_noc", ""))
+            if fn.get("por_tipo"):
+                w.imagen(gp.barras_h([(x["tipo"], x["total"]) for x in fn["por_tipo"][:10]], ancho_pulg=5.5), 5.0,
+                         f"Fuentes NOC por plataforma ({n(fn['total'])} en total)")
+            if fn.get("por_estado"):
+                w.tabla([["Estado", "Fuentes"]] + [[e["estado"], n(e["total"])] for e in fn["por_estado"]], [3.5, 1.5],
+                        "Fuentes NOC por estado", numericas=(1,))
+            w.nota("El detalle de las fuentes NOC se encuentra en el anexo.")
         if ctx["eps_series"] or ctx["informe"].eps_promedio:
             w.titulo(2, "Promedio de EPS")
             w.parrafos(t["eps"])
@@ -420,6 +447,17 @@ def _escribir(ctx: dict, paginas: dict | None) -> tuple[bytes, list]:
                 w.imagen(gp.barras_h([(x["pais"], x["total"]) for x in datos]), ANCHO,
                          f"Top {len(datos)} de países con conexiones {sentido} permitidas")
                 w.nota(f"La información complementaria se encuentra en el anexo de países {sentido}.")
+        v = ctx.get("vpn")
+        if v:
+            w.titulo(2, "Inicios de sesión VPN fuera de Colombia")
+            w.parrafos(t.get("vpn", ""))
+            if v.get("paises"):
+                w.imagen(gp.barras_h([(x["pais"], x["total"]) for x in v["paises"][:10]], ancho_pulg=5.5), 5.0,
+                         "Inicios de sesión VPN por país")
+            if v.get("por_usuario"):
+                w.tabla([["Usuario", "País", "Inicios"]] + [[x["usuario"], x["pais"], n(x["total"])] for x in v["por_usuario"][:15]],
+                        [2.6, 2.4, 1.5], f"Top {min(len(v['por_usuario']), 15)} de usuarios con inicios de sesión VPN fuera de Colombia", numericas=(2,))
+            w.nota("La información complementaria se encuentra en el anexo de inicios de sesión VPN.")
         if ctx["puertos_ent"] or ctx["puertos_sal"]:
             w.titulo(2, "Puertos no comunes con conexión aceptada")
             w.parrafos(t["puertos"])
@@ -433,6 +471,15 @@ def _escribir(ctx: dict, paginas: dict | None) -> tuple[bytes, list]:
             w.parrafos(t["ips"])
             w.imagen(gp.barras_h([(x["ataque"], x["total"]) for x in ctx["ips"]]), ANCHO, "Top de ataques bloqueados por el IPS")
             w.nota("La información complementaria se encuentra en el anexo de tipos de ataques IPS.")
+        pw = ctx.get("portales")
+        if pw:
+            w.titulo(2, "Disponibilidad de portales web")
+            w.parrafos(t.get("portales", ""))
+            d2 = lambda v: f"{v:.2f} %".replace(".", ",")  # noqa: E731
+            w.tabla([["Portal", "Disponibilidad", "Caídas", "Sin servicio"]] +
+                    [[x["nombre"], d2(x["disponibilidad"]), n(x["caidas"]), x["tiempo_caido"] or "–"] for x in pw["portales"]],
+                    [3.2, 1.3, 0.9, 1.1], f"Disponibilidad de los portales web en el periodo (promedio {d2(pw['promedio'])})", numericas=(1, 2))
+            w.nota("El detalle de cada indisponibilidad se encuentra en el anexo.")
 
     if ctx["boletines"]:
         w.titulo(1, "Boletines de inteligencia de amenazas")

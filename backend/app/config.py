@@ -84,6 +84,11 @@ class Settings(BaseSettings):
     fortisiem_usuario: str | None = None
     fortisiem_clave: str | None = None
     fortisiem_verificar_ssl: bool = True
+    # Zabbix (API JSON-RPC, solo lectura): eventos NOC, disponibilidad de portales web y agentes (zabbix.py)
+    zabbix_url: str | None = None                  # https://zabbix.empresa.com/api_jsonrpc.php
+    zabbix_token: str | None = None
+    zabbix_verificar_ssl: bool = True
+    zabbix_portales_texto: str = "Indisponibilidad del servicio web"   # texto de los disparadores de los portales
 
     # SharePoint: anexos del informe (se leen y se envían; nunca se borra). no | carpeta (sincronizada y montada en /sharepoint) | graph
     sharepoint_modo: str = "no"

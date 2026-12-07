@@ -75,7 +75,7 @@ def _tablas_xlsx(contenido: bytes):
         for ws in wb.worksheets:
             ws.reset_dimensions()
             filas = ws.iter_rows(values_only=True)
-            for _ in range(10):  # el encabezado puede no estar en la primera fila
+            for _ in range(15):  # el encabezado puede no estar en la primera fila (el anexo de Wexler trae un título)
                 enc = next(filas, None)
                 if enc is None:
                     break
@@ -116,6 +116,10 @@ def _col_total(claves):
 NOMBRE_FUENTE = ("nombre", "dispositivo", "nombre dispositivo", "device name", "host name", "hostname")
 IP_FUENTE = ("ip", "direccion ip", "ip address", "device ip", "host ip")
 SIN_DATO = ("na", "n a", "nd", "n d", "no aplica", "sin dato", "sin estado")
+# Inicios de sesión VPN (FortiSIEM: receivedtime, message, sourceaddress, eventcountry, accountname, subtype, deviceaction, count)
+USUARIO_VPN = ("accountname", "account name", "usuario", "user", "username", "user name", "cuenta")
+PAIS_VPN = ("eventcountry", "event country", "*country*", "*pais*")
+ORIGEN_VPN = ("sourceaddress", "source address", "*source ip*", "*src ip*", "*ip origen*", "*direccion ip*", "ip")
 
 
 def _es_eps_actual(claves: list[str]) -> bool:
@@ -124,9 +128,17 @@ def _es_eps_actual(claves: list[str]) -> bool:
     return len(llenas) == 1 and ("event rate" in llenas[0] or "eps" in llenas[0].split())
 
 
+def _es_vpn(claves: list[str]) -> bool:
+    """Usuario, país y dirección de origen: inicios de sesión (no un conteo de tráfico por país)."""
+    return all(_col(claves, *p) is not None for p in (USUARIO_VPN, PAIS_VPN, ORIGEN_VPN)) \
+        and _col(claves, "*attack name", "*puerto*") is None
+
+
 def _detectar(claves: list[str]) -> str | None:
     if _col(claves, "*nombre amenaza") is not None:
         return "boletines"
+    if _es_vpn(claves):
+        return "vpn"
     if _col(claves, "mes periodo", "*periodo") is not None and _col(claves, "cantidad", "*eps") is not None \
             and _col(claves, "*pais") is None:
         return "eps"
@@ -150,11 +162,15 @@ def _top(c: Counter, n=TOP):
     return c.most_common(n)
 
 
-def _paises(claves, filas):
+def _paises(claves, filas, origen=""):
     ip = _col(claves, "*pais*", "pais*")
-    it = _col_total(claves)
+    # el total que acompaña al país (el anexo de Wexler trae a la derecha otra tabla con su propio «Total»)
+    it = next((i for i in range(ip + 1, len(claves)) if claves[i] and _col_total([claves[i]]) is not None), None)
+    if it is None or any("pais" in (k or "") for k in claves[ip + 1:it]):
+        it = _col_total(claves)
     nombre = claves[ip]
-    tipo = "paises_salientes" if "destino" in nombre else "paises_entrantes"
+    o = clave(origen)
+    tipo = "paises_salientes" if "destino" in nombre or ("salient" in o and "entrant" not in o) else "paises_entrantes"
     c, n = Counter(), 0
     for r in filas:
         if ip >= len(r):
@@ -166,32 +182,60 @@ def _paises(claves, filas):
     return tipo, [{"pais": p, "total": int(v)} for p, v in _top(c) if v > 0], n
 
 
-def _puertos(claves, filas):
-    ip_ = _col(claves, "*puerto*", "*port", excluir=("report",))
-    isv = _col(claves, "*servicio*", "*service*")
+def _puertos(claves, filas, origen=""):
     idr = _col(claves, "*direccion*", "entrante saliente", "*direction*")
-    it = _col_total(claves)
+    cols = [i for i, k in enumerate(claves) if k and ("puerto" in k or k.endswith("port")) and "report" not in k]
     ent, sal, n = Counter(), Counter(), 0
+    # tablas: [(columna del puerto, servicio, total, lado fijo)]; lado None = según la columna de dirección
+    tablas = []
+    if len(cols) == 1:      # el exporte de FortiSIEM: una tabla (con columna de dirección o el sentido en el nombre)
+        tablas.append([cols[0], _col(claves, "*servicio*", "*service*"), _col_total(claves), None])
+    inicio = 0
+    for j, ip_ in enumerate(cols if len(cols) > 1 else []):   # varias tablas lado a lado: columnas por posición
+        hasta = cols[j + 1] if j + 1 < len(cols) else len(claves)
+        rango = [*range(ip_ + 1, hasta), *range(inicio, ip_)]
+        isv = next((i for i in rango if claves[i] and ("servicio" in claves[i] or "service" in claves[i])), None)
+        it = next((i for i in rango if claves[i] and _col_total([claves[i]]) is not None), None)
+        tablas.append([ip_, isv, it, None])
+        inicio = max(ip_, it or 0) + 1
+    if not tablas:
+        return "puertos", {"entrantes": [], "salientes": []}, 0
+    o = clave(origen)
+    if idr is None and len(tablas) >= 2:     # el Excel del anexo: entrantes a la izquierda y salientes a la derecha
+        tablas[0][3], tablas[1][3] = ent, sal
+        tablas = tablas[:2]
+    elif idr is None:
+        tablas[0][3] = sal if "salient" in o and "entrant" not in o else ent if "entrant" in o else None
+        tablas = tablas[:1]
+    else:
+        tablas = tablas[:1]
     for r in filas:
-        if ip_ >= len(r):
-            continue
-        try:
-            puerto = int(_num(r[ip_]))
-        except (TypeError, ValueError):
-            continue
-        n += 1
-        if not puerto or puerto in PUERTOS_COMUNES:
-            continue
-        servicio = _txt(r[isv]) if isv is not None and isv < len(r) else None
-        direccion = clave(_txt(r[idr])) if idr is not None and idr < len(r) and _txt(r[idr]) else ""
-        destino = ent if direccion.startswith(("in", "entra")) else sal if direccion.startswith(("out", "sal")) else None
-        if destino is not None:
-            destino[(puerto, servicio or f"{puerto}")] += _num(r[it]) if it < len(r) else 0
+        contado = False
+        for ip_, isv, it, lado in tablas:
+            if ip_ >= len(r) or it is None:
+                continue
+            try:
+                puerto = int(_num(r[ip_]))
+            except (TypeError, ValueError):
+                continue
+            if not puerto:
+                continue
+            contado = True
+            if puerto in PUERTOS_COMUNES:
+                continue
+            servicio = _txt(r[isv]) if isv is not None and isv < len(r) else None
+            destino = lado
+            if destino is None:
+                direccion = clave(_txt(r[idr])) if idr is not None and idr < len(r) and _txt(r[idr]) else ""
+                destino = ent if direccion.startswith(("in", "entra")) else sal if direccion.startswith(("out", "sal")) else None
+            if destino is not None:
+                destino[(puerto, servicio or f"{puerto}")] += _num(r[it]) if it < len(r) else 0
+        n += contado
     fmt = lambda c: [{"puerto": p, "servicio": s, "total": int(v)} for (p, s), v in _top(c)]  # noqa: E731
     return "puertos", {"entrantes": fmt(ent), "salientes": fmt(sal)}, n
 
 
-def _ips(claves, filas):
+def _ips(claves, filas, origen=""):
     ia = _col(claves, "*attack name", "*ataque")
     iac = _col(claves, "*firewall action", "*action", "*accion")
     isev = _col(claves, "*severity*", "*severidad*")
@@ -210,11 +254,11 @@ def _ips(claves, filas):
     return "ips", {"bloqueados": fmt(bloq), "permitidos": fmt(perm)}, n
 
 
-def _fuentes(claves, filas):
+def _fuentes(claves, filas, origen=""):
     inom, iip = _col(claves, *NOMBRE_FUENTE), _col(claves, *IP_FUENTE)
     itipo = _col(claves, "tipo", "fabricante", "vendor", "modelo")   # sin «Tipo», el fabricante (el proveedor)
     imod = _col(claves, "modelo", "model")
-    ienv = _col(claves, "*envia*", "*sending*")
+    ienv = _col(claves, "envia logs", "enviando logs*", "*envia*", "*sending*", excluir=("protocolo", "protocol"))
     iestados = [i for i in (_col(claves, "estado", "estado fortisiem", "estado*"), _col(claves, "status", "*status"),
                             _col(claves, "fecha")) if i is not None]
     por_tipo, por_estado, lista = Counter(), Counter(), []
@@ -250,7 +294,7 @@ def _fuentes(claves, filas):
     return "fuentes", datos, len(lista)
 
 
-def _eps(claves, filas):
+def _eps(claves, filas, origen=""):
     ip = _col(claves, "mes periodo", "*periodo")
     iv = _col(claves, "cantidad", "*eps")
     salida = []
@@ -260,7 +304,7 @@ def _eps(claves, filas):
     return "eps", salida, len(salida)
 
 
-def _eps_actual(claves, filas):
+def _eps_actual(claves, filas, origen=""):
     i = next(i for i, k in enumerate(claves) if k)
     valores = [v for v in (_num(r[i]) for r in filas if i < len(r) and _txt(r[i])) if v > 0]
     if not valores:
@@ -268,7 +312,7 @@ def _eps_actual(claves, filas):
     return "eps_actual", {"valor": round(sum(valores) / len(valores), 2)}, len(valores)
 
 
-def _boletines(claves, filas):
+def _boletines(claves, filas, origen=""):
     i = {k: _col(claves, *p) for k, p in {"nombre": ("*nombre amenaza",), "tipo": ("tipo",),
                                            "fecha": ("*fecha*",), "resumen": ("*resumen*", "*impacto*")}.items()}
     salida = []
@@ -283,11 +327,35 @@ def _boletines(claves, filas):
     return "boletines", salida, len(salida)
 
 
-PROCESADORES = {"paises": _paises, "puertos": _puertos, "ips": _ips, "fuentes": _fuentes, "eps": _eps,
+def _vpn(claves, filas, origen=""):
+    """Inicios de sesión VPN desde fuera de Colombia, por país y por usuario."""
+    iu, ip_, it = _col(claves, *USUARIO_VPN), _col(claves, *PAIS_VPN), _col(claves, "count", "count*", "*count", "total", "cantidad")
+    por_pais, por_usuario, n = Counter(), Counter(), 0
+    for r in filas:
+        usuario = _txt(r[iu]) if iu < len(r) else None
+        pais = _txt(r[ip_]) if ip_ < len(r) else None
+        if not usuario and not pais:
+            continue
+        n += 1
+        if not pais or es_colombia(pais):
+            continue
+        cuenta = _num(r[it]) if it is not None and it < len(r) and _txt(r[it]) else 1
+        p = pais_es(pais)
+        por_pais[p] += cuenta
+        por_usuario[(usuario or "Sin usuario", p)] += cuenta
+    datos = {"total": int(sum(por_pais.values())), "usuarios": len({u for u, _ in por_usuario}),
+             "paises": [{"pais": p, "total": int(v)} for p, v in _top(por_pais)],
+             "por_usuario": [{"usuario": u, "pais": p, "total": int(v)} for (u, p), v in _top(por_usuario, 200)]}
+    return "vpn", datos, n
+
+
+PROCESADORES = {"vpn": _vpn, "paises": _paises, "puertos": _puertos, "ips": _ips, "fuentes": _fuentes, "eps": _eps,
                 "eps_actual": _eps_actual, "boletines": _boletines}
 NOMBRES = {"paises_entrantes": "Países entrantes", "paises_salientes": "Países salientes", "puertos": "Puertos",
            "ips": "Ataques IPS", "fuentes": "Fuentes integradas", "eps": "EPS", "eps_actual": "EPS del periodo",
-           "boletines": "Boletines"}
+           "boletines": "Boletines", "vpn": "Inicios de sesión VPN"}
+NOMBRES_ZABBIX = {"noc_zabbix": "Eventos NOC (Zabbix)", "portales_web": "Disponibilidad de portales web",
+                  "agentes_noc": "Fuentes NOC (agentes de Zabbix)"}
 
 
 def leer_anexo(nombre: str, contenido: bytes) -> list[dict]:
@@ -306,7 +374,7 @@ def leer_anexo(nombre: str, contenido: bytes) -> list[dict]:
             tipo = _detectar(claves)
             if not tipo:
                 continue
-            t, datos, cuenta = PROCESADORES[tipo](claves, filas)
+            t, datos, cuenta = PROCESADORES[tipo](claves, filas, origen=f"{origen} {nombre}")
             if origen == "CSV":
                 origen = nombre
             elif "noc" in nombre.lower() and "noc" not in origen.lower():
@@ -316,7 +384,7 @@ def leer_anexo(nombre: str, contenido: bytes) -> list[dict]:
         raise ErrorAnexo(f"No se pudo leer {nombre}: {e}") from e
     if not salida:
         raise ErrorAnexo(f"No se reconoció el contenido de {nombre}. Se esperan exportes de FortiSIEM de países, "
-                         "puertos, ataques IPS, fuentes o EPS (o las hojas del Excel del informe).")
+                         "puertos, ataques IPS, fuentes, EPS o inicios de sesión VPN (o las hojas del Excel del informe).")
     return salida
 
 
@@ -370,4 +438,12 @@ def resumen(t: dict) -> str:
         return ", ".join(f"{x['periodo']}: {x['valor']}" for x in d)
     if t["tipo"] == "boletines":
         return f"{len(d)} boletines"
+    if t["tipo"] == "vpn":
+        return f"{d['total']} inicios de sesión fuera de Colombia, {d['usuarios']} usuarios" + (f"; principal: {d['paises'][0]['pais']}" if d["paises"] else "")
+    if t["tipo"] == "noc_zabbix":
+        return f"{d['total']} eventos en el periodo, {d['alertas_distintas']} alertas distintas"
+    if t["tipo"] == "portales_web":
+        return f"{len(d['portales'])} portales, disponibilidad promedio {str(d['promedio']).replace('.', ',')} %, {len(d['indisponibilidad'])} caídas"
+    if t["tipo"] == "agentes_noc":
+        return f"{d['total']} hosts, {d['activos']} con el agente activo"
     return ""

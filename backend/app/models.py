@@ -56,6 +56,8 @@ class Cliente(Base):
     glpi_entidad_id: Mapped[int | None] = mapped_column(Integer)
     # Subcarpeta del cliente en SharePoint (anexos del informe); vacío = el código
     sharepoint_carpeta: Mapped[str | None] = mapped_column(String(80))
+    # Grupo de hosts del cliente en Zabbix (datos NOC del informe: zabbix.py); vacío = sin Zabbix
+    zabbix_grupo: Mapped[str | None] = mapped_column(String(200))
     # Destinatarios del correo de alerta. Solo se aceptan direcciones de los dominios del cliente (o propios).
     correos_para: Mapped[list] = mapped_column(JSONB, default=list, server_default="[]")
     correos_cc: Mapped[list] = mapped_column(JSONB, default=list, server_default="[]")
@@ -361,7 +363,7 @@ class ImagenInforme(Base):
     contenido: Mapped[bytes] = mapped_column(LargeBinary, deferred=True)
 
 
-TIPOS_ANEXO_ARCHIVO = ("eps", "fuentes", "fuentes_noc", "paises_entrantes", "paises_salientes", "puertos", "ips")
+TIPOS_ANEXO_ARCHIVO = ("eps", "fuentes", "fuentes_noc", "paises_entrantes", "paises_salientes", "puertos", "ips", "vpn")
 
 
 class AnexoArchivo(Base):
@@ -384,6 +386,8 @@ class AnexoArchivo(Base):
     enviado_por: Mapped[str | None] = mapped_column(String(120))
     ruta: Mapped[str | None] = mapped_column(String(600))           # dónde quedó en SharePoint
     error: Mapped[str | None] = mapped_column(Text)                  # último intento fallido
+    # manual: cargado en la plataforma (se puede enviar); sharepoint: traído de allá (solo para el anexo Excel)
+    origen: Mapped[str] = mapped_column(String(12), default="manual", server_default="manual")
 
 
 class BitacoraRespaldo(Base):

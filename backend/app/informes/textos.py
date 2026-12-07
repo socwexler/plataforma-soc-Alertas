@@ -17,12 +17,16 @@ CLAVES = {
     "retro_NOC": "NOC · Retroalimentación",
     "alertas_NOC": "NOC · Alertas del periodo",
     "tiempos_NOC": "NOC · Tiempos de notificación (solo si se activa en Configuración)",
+    "noc_zabbix": "NOC · Eventos de Zabbix",
     "fuentes": "Fuentes integradas",
+    "fuentes_noc": "Fuentes NOC",
     "eps": "Promedio de EPS",
     "paises_entrantes": "Países entrantes",
     "paises_salientes": "Países salientes",
+    "vpn": "Inicios de sesión VPN",
     "puertos": "Puertos no comunes",
     "ips": "Ataques IPS",
+    "portales": "Disponibilidad de portales web",
     "recomendaciones": "Recomendaciones (una por línea)",
     "conclusiones": "Conclusiones",
 }
@@ -213,7 +217,70 @@ def generar(cliente, informe, m: dict) -> dict[str, str]:
                     f"utilizados, evaluar la efectividad de las políticas de seguridad y reforzar la protección de los "
                     f"servicios más expuestos.")
 
+    nz = an.get("noc_zabbix")
+    if nz:
+        P = nz["periodos"]
+        txt = f"Durante el periodo {m['periodos'][-1]['etiqueta']} se registraron {n(nz['total'])} eventos en la herramienta de " \
+              f"monitoreo NOC (Zabbix), en {n(nz['alertas_distintas'])} alertas distintas"
+        var = _variacion(P[-2]["total"], P[-1]["total"]) if len(P) > 1 else ""
+        txt += f"; el volumen {var} frente al periodo anterior." if var else "."
+        if len(P) == 3:
+            txt += " En los tres últimos periodos se registraron " + lista([f"{n(p['total'])} en {p['corta']}" for p in P]) + "."
+        if nz["top"] and nz["total"]:
+            t1 = nz["top"][0]
+            concentra = sum(x["total"] for x in nz["top"])
+            txt += f"\n\nLa carga principal estuvo en {t1['host']} ({t1['alerta']}) con {n(t1['total'])} eventos " \
+                   f"({pct(t1['total'], nz['total'])} del total)"
+            if len(nz["top"]) > 1:
+                txt += ", seguida por " + lista([f"{x['host']} ({n(x['total'])} eventos)" for x in nz["top"][1:3]])
+            txt += f". El Top {len(nz['top'])} concentra el {pct(concentra, nz['total'])} de los eventos."
+        t["noc_zabbix"] = txt
+
+    fn = an.get("agentes_noc") or an.get("fuentes_noc")
+    if fn:
+        txt = f"Se tienen {n(fn['total'])} fuentes integradas al monitoreo NOC"
+        if fn.get("activos") is not None:
+            txt += f", de las cuales {n(fn['activos'])} tienen el agente reportando correctamente"
+        txt += "."
+        if fn.get("por_tipo"):
+            txt += " Por plataforma: " + lista([f"{x['tipo']} ({n(x['total'])})" for x in fn["por_tipo"][:5]]) + "."
+        otros = [e for e in fn.get("por_estado") or [] if e["estado"] != "Activo"]
+        if otros:
+            txt += " Requieren revisión: " + lista([f"{n(e['total'])} {e['estado'].lower()}" for e in otros]) + "."
+        t["fuentes_noc"] = txt
+
+    vpn = an.get("vpn")
+    if vpn and vpn.get("total"):
+        t["vpn"] = (f"Se registraron {n(vpn['total'])} inicios de sesión VPN desde ubicaciones fuera de Colombia, de "
+                    f"{n(vpn['usuarios'])} usuarios, desde " + lista([f"{x['pais']} ({n(x['total'])})" for x in vpn['paises'][:4]]) +
+                    ". Los usuarios con más conexiones fueron " + lista([f"{x['usuario']} ({n(x['total'])}, {x['pais']})" for x in vpn['por_usuario'][:3]]) +
+                    ". Se recomienda validar que estos accesos correspondan a actividades autorizadas y que las "
+                    "credenciales no estén siendo usadas indebidamente.")
+    elif vpn:
+        t["vpn"] = "No se registraron inicios de sesión VPN desde ubicaciones fuera de Colombia en el periodo."
+
+    pw = an.get("portales_web")
+    if pw and pw.get("portales"):
+        caidos = [x for x in pw["portales"] if x["disponibilidad"] < 100]
+        txt = (f"Se monitorearon {n(len(pw['portales']))} portales web, con una disponibilidad promedio de "
+               f"{pw['promedio']:.2f} %".replace(".", ",") + " en el periodo.")
+        if caidos:
+            txt += f" {n(len(caidos))} portales registraron indisponibilidad: " + lista(
+                [f"{x['nombre']} ({x['disponibilidad']:.2f} %".replace(".", ",") + (f", {x['tiempo_caido']} sin servicio" if x['tiempo_caido'] else "") + ")"
+                 for x in caidos[:4]]) + "."
+        else:
+            txt += " Todos los portales estuvieron disponibles durante el periodo."
+        t["portales"] = txt
+
     recs = list(RECOMENDACIONES_BASE)
+    if vpn and vpn.get("total"):
+        recs.insert(3, "Validar de forma continua las conexiones VPN realizadas desde fuera de Colombia, para determinar si "
+                       "corresponden a actividades autorizadas, y revisar periódicamente los registros de conexión.")
+    if pw and any(x["disponibilidad"] < 100 for x in pw.get("portales") or []):
+        recs.append("Revisar la causa de las indisponibilidades de los portales web y fortalecer su monitoreo y continuidad.")
+    if fn and fn.get("activos") is not None and fn["activos"] < fn["total"]:
+        recs.append(f"Revisar las {n(fn['total'] - fn['activos'])} fuentes NOC cuyo agente no reporta correctamente, para no "
+                    f"perder visibilidad del monitoreo.")
     if f and f.get("no_envian"):
         recs.insert(0, f"Revisar las {n(f['no_envian'])} fuentes que no están enviando logs al SIEM, ya que afectan la "
                        f"visibilidad del monitoreo.")

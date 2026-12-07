@@ -11,8 +11,11 @@ import { duracion, fechaHora, num } from "../util";
 
 const CRITS = ["Crítica", "Alta", "Media", "Baja"];
 const FINAL_OK = "Informe marcado como final.";
-const NOMBRE_ANEXO = { paises_entrantes: "Países entrantes", paises_salientes: "Países salientes", puertos: "Puertos no comunes",
-  ips: "Ataques IPS", fuentes: "Fuentes integradas (SOC)", fuentes_noc: "Fuentes integradas (NOC)", eps_actual: "EPS del periodo", eps: "Histórico de EPS" };
+const NOMBRE_ANEXO = { paises_entrantes: "Países entrantes", paises_salientes: "Países salientes", vpn: "Inicios de sesión VPN fuera de Colombia",
+  puertos: "Puertos no comunes", ips: "Ataques IPS", fuentes: "Fuentes integradas (SOC)", fuentes_noc: "Fuentes integradas (NOC)",
+  eps_actual: "EPS del periodo", eps: "Histórico de EPS" };
+// Lo que trae «Traer de Zabbix» (solo para los clientes con grupo de Zabbix)
+const NOMBRE_ZABBIX = { noc_zabbix: "Eventos NOC (Zabbix)", portales_web: "Disponibilidad de portales web (Zabbix)", agentes_noc: "Fuentes NOC: agentes de Zabbix" };
 // El EPS del periodo no es un anexo guardado: es el «Promedio de EPS» de los datos del servicio (lo llena el archivo de una columna)
 // anexos cargados sin archivo para enviar (envio_sin_archivo)
 const SIN_ARCHIVO = {
@@ -159,6 +162,8 @@ export default function InformeEditor() {
             {ocupado === "docx" ? "Generando…" : "Descargar Word"}</button>
           <button className="btn primario" disabled={!!ocupado} onClick={() => accion("pdf", () => conGuardado(() => descargar(`/informes/${id}/pdf`, "informe.pdf")))}>
             {ocupado === "pdf" ? "Generando…" : "Descargar PDF"}</button>
+          <button className="btn" disabled={!!ocupado} title="Libro con una hoja por anexo: eventos, fuentes, países, puertos, IPS, VPN, NOC y portales" onClick={() => accion("anexo", () => conGuardado(() => descargar(`/informes/${id}/anexo.xlsx`, "anexo.xlsx")))}>
+            {ocupado === "anexo" ? "Generando…" : "Descargar anexo Excel"}</button>
         </div>
       </div>
       <div className="panel">
@@ -198,6 +203,7 @@ export default function InformeEditor() {
             <input ref={archivo} type="file" multiple accept=".csv,.txt,.xlsx,.xlsm" style={{ display: "none" }} onChange={(e) => subir(e.target.files)} />
             <button className="btn primario" disabled={!!ocupado} onClick={() => archivo.current.click()}>{ocupado === "anexos" ? "Procesando…" : "Cargar archivos"}</button>
             {inf.sharepoint && <button className="btn" disabled={!!ocupado} onClick={() => { setError(null); setMsg(null); setCarga(null); setSp(true); }}>Traer de SharePoint</button>}
+            {inf.zabbix?.activo && inf.zabbix.grupo && <button className="btn" disabled={!!ocupado} onClick={() => accion("zabbix", () => api(`/informes/${id}/zabbix`, { metodo: "POST" }), "Datos de Zabbix actualizados.")}>{ocupado === "zabbix" ? "Consultando Zabbix…" : "Traer de Zabbix"}</button>}
           </div>
         )}
         {sp && <TraerSharePoint id={id} onCerrar={() => setSp(false)} onCargado={(c) => { setSp(false); aplicar(c.informe); setCarga(c); }} />}
@@ -210,9 +216,11 @@ export default function InformeEditor() {
         <table className="tabla">
           <thead><tr><th>Anexo</th><th>Contenido</th><th></th></tr></thead>
           <tbody>
-            {Object.entries(NOMBRE_ANEXO).map(([k, nombre]) => {
+            {[...Object.entries(NOMBRE_ANEXO), ...(inf.zabbix?.grupo || Object.keys(NOMBRE_ZABBIX).some((k) => inf.anexos_resumen[k]) ? Object.entries(NOMBRE_ZABBIX) : [])].map(([k, nombre]) => {
               const r = k === "eps_actual" ? (inf.eps_promedio != null ? `${num(inf.eps_promedio)} EPS · se puede corregir en «3. Datos del servicio»` : null) : inf.anexos_resumen[k];
-              const vacio = SIN_CARGAR[k] || (k === "eps" && inf.eps_promedio != null ? "sin cargar (la gráfica muestra solo este periodo; los siguientes informes lo heredan)" : "sin cargar (la sección se omite del informe)");
+              const vacio = SIN_CARGAR[k] || (k === "eps" && inf.eps_promedio != null ? "sin cargar (la gráfica muestra solo este periodo; los siguientes informes lo heredan)"
+                : NOMBRE_ZABBIX[k] ? (inf.zabbix?.activo ? (inf.zabbix.traido_en ? "Zabbix no devolvió datos" : "sin traer: use «Traer de Zabbix»") : "Zabbix no está configurado (Configuración → Zabbix)")
+                  : "sin cargar (la sección se omite del informe)");
               return (
                 <tr key={k}>
                   <td>{nombre}</td>

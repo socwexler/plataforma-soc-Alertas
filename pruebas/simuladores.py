@@ -57,6 +57,103 @@ CONTENIDO = ("&lt;p&gt;FortiSIEM: Fuerza bruta en VPN&lt;br&gt;IP origen: 203.0.
              "&lt;script&gt;alert(1)&lt;/script&gt;&lt;p&gt;Acción: &amp;quot;Permitida&amp;quot;&lt;/p&gt;")
 
 
+# ------------------------------------------------------------------ Zabbix (API JSON-RPC en /zabbix/api_jsonrpc.php)
+# Grupo «Grupo Prueba NOC» (id 7). Token zbx-bueno. Versión cambiable con /_zabbix_version/<x.y.z> (antes de 6.4: «auth»).
+ZBX = {"version": "7.0.5"}
+_COL = timezone(timedelta(hours=-5))
+
+
+def _ts(*a):
+    return int(datetime(*a, tzinfo=_COL).timestamp())
+
+
+ZBX_HOSTS = [
+    {"hostid": "101", "host": "srv-linux-1", "name": "srv-linux-1", "status": "0", "parentTemplates": [{"name": "Linux by Zabbix agent"}],
+     "inventory": {"os": "Ubuntu"}, "interfaces": [{"ip": "10.9.0.11", "dns": "", "type": "1", "main": "1", "available": "1", "error": ""}]},
+    {"hostid": "102", "host": "srv-win-1", "name": "srv-win-1", "status": "0", "parentTemplates": [{"name": "Windows by Zabbix agent"}],
+     "inventory": [], "interfaces": [{"ip": "10.9.0.12", "dns": "", "type": "1", "main": "1", "available": "2", "error": "Get value from agent failed: cannot connect"}]},
+    {"hostid": "103", "host": "fw-1", "name": "fw-1", "status": "0", "parentTemplates": [{"name": "FortiGate by SNMP"}],
+     "inventory": {"os": ""}, "interfaces": [{"ip": "10.9.0.1", "dns": "", "type": "2", "main": "1", "available": "1", "error": ""}]},
+    {"hostid": "104", "host": "Portales_WEB", "name": "Portales WEB Prueba", "status": "0", "parentTemplates": [{"name": "Website by HTTP"}],
+     "inventory": [], "interfaces": []},
+]
+_HOST = {h["hostid"]: {"host": h["host"], "name": h["name"]} for h in ZBX_HOSTS}
+ZBX_TRIGGERS = [
+    {"triggerid": "501", "description": 'MONITOREO EXTERNO - Indisponibilidad del servicio web - "Portal Clientes"', "priority": "4", "hostid": "104"},
+    {"triggerid": "502", "description": 'MONITOREO INTERNO - Indisponibilidad del servicio web - "Portal Clientes"', "priority": "4", "hostid": "104"},
+    {"triggerid": "503", "description": 'MONITOREO EXTERNO - Indisponibilidad del servicio web - "Intranet"', "priority": "4", "hostid": "104"},
+    {"triggerid": "504", "description": "Uso de CPU alto", "priority": "3", "hostid": "101"},
+]
+# (id, momento, host, alerta, severidad, id del disparador, recuperación o None)
+_EV = [
+    # octubre de 2026 (periodo del informe de prueba): 7 eventos; el de las 23:30 del 31 cuenta en octubre (hora de Colombia)
+    ("1001", _ts(2026, 10, 3, 8, 0), "101", "El host se reinició recientemente (uptime < 10 min).", "4", "601", _ts(2026, 10, 3, 8, 20)),
+    ("1002", _ts(2026, 10, 9, 14, 0), "101", "El host se reinició recientemente (uptime < 10 min).", "4", "601", _ts(2026, 10, 9, 14, 15)),
+    ("1003", _ts(2026, 10, 20, 2, 0), "101", "El host se reinició recientemente (uptime < 10 min).", "4", "601", None),
+    ("1004", _ts(2026, 10, 12, 9, 0), "102", "(C:): Espacio en disco agotado (uso > 99.9%)", "3", "602", _ts(2026, 10, 12, 11, 0)),
+    ("1005", _ts(2026, 10, 25, 9, 0), "102", "(C:): Espacio en disco agotado (uso > 99.9%)", "3", "602", _ts(2026, 10, 25, 9, 30)),
+    ("1006", _ts(2026, 10, 31, 23, 30), "103", "Dispositivo no responde a ping", "5", "603", _ts(2026, 11, 1, 0, 5)),
+    ("1007", _ts(2026, 10, 5, 10, 0), "104", 'MONITOREO EXTERNO - Indisponibilidad del servicio web - "Portal Clientes"', "4", "501", _ts(2026, 10, 5, 13, 0)),
+    # fuera de octubre: noviembre (no cuenta), septiembre (4) y agosto (2)
+    ("1010", _ts(2026, 11, 1, 0, 10), "103", "Dispositivo no responde a ping", "5", "603", None),
+    ("1011", _ts(2026, 9, 2, 10, 0), "102", "Uso elevado de memoria", "2", "605", _ts(2026, 9, 2, 10, 30)),
+    ("1012", _ts(2026, 9, 12, 10, 0), "102", "Uso elevado de memoria", "2", "605", _ts(2026, 9, 12, 10, 30)),
+    ("1013", _ts(2026, 9, 22, 10, 0), "102", "Uso elevado de memoria", "2", "605", _ts(2026, 9, 22, 10, 30)),
+    ("1014", _ts(2026, 9, 30, 22, 0), "104", 'MONITOREO EXTERNO - Indisponibilidad del servicio web - "Intranet"', "4", "503", _ts(2026, 10, 1, 2, 0)),
+    ("1015", _ts(2026, 8, 10, 10, 0), "101", "Uso de CPU alto", "3", "504", _ts(2026, 8, 10, 11, 0)),
+    ("1016", _ts(2026, 8, 20, 10, 0), "101", "Uso de CPU alto", "3", "504", _ts(2026, 8, 20, 11, 0)),
+]
+ZBX_EVENTOS = [{"eventid": i, "clock": str(c), "name": a, "severity": s, "objectid": t, "r_eventid": f"r{i}" if r else "0",
+                "hosts": [_HOST[h]]} for i, c, h, a, s, t, r in _EV]
+ZBX_RECUP = {f"r{i}": r for i, _c, _h, _a, _s, _t, r in _EV if r}
+
+
+def zabbix(cuerpo: bytes, cab) -> tuple[int, dict]:
+    try:
+        q = json.loads(cuerpo)
+    except ValueError:
+        return 200, {"jsonrpc": "2.0", "error": {"code": -32700, "message": "Parse error"}, "id": None}
+    m, p, i = q.get("method"), q.get("params") or {}, q.get("id")
+    err = lambda msg, data="": (200, {"jsonrpc": "2.0", "error": {"code": -32602, "message": msg, "data": data}, "id": i})  # noqa: E731
+    ok = lambda r: (200, {"jsonrpc": "2.0", "result": r, "id": i})  # noqa: E731
+    nueva = tuple(int(x) for x in ZBX["version"].split(".")[:2]) >= (6, 4)
+    if m == "apiinfo.version":
+        if "auth" in q:
+            return err("Invalid params.", 'The "apiinfo.version" method must be called without the "auth" parameter.')
+        return ok(ZBX["version"])
+    token = (cab.get("Authorization") or "").removeprefix("Bearer ") if nueva else q.get("auth")
+    if token != "zbx-bueno":
+        return err("Invalid params.", "Not authorised.")
+    if m == "hostgroup.get":
+        if p.get("countOutput"):
+            return ok("3")
+        nombres = (p.get("filter") or {}).get("name") or []
+        return ok([{"groupid": "7", "name": "Grupo Prueba NOC"}] if "Grupo Prueba NOC" in nombres else [])
+    if m == "host.get":
+        if p.get("groupids") != ["7"]:
+            return ok([])
+        if not nueva and tuple(int(x) for x in ZBX["version"].split(".")[:2]) < (5, 4):
+            return ok([{**{k: v for k, v in h.items() if k != "interfaces"}, "available": (h["interfaces"] or [{}])[0].get("available", "0"),
+                        "error": (h["interfaces"] or [{}])[0].get("error", ""),
+                        "interfaces": [{k: v for k, v in x.items() if k not in ("available", "error")} for x in h["interfaces"]]} for h in ZBX_HOSTS])
+        return ok(ZBX_HOSTS)
+    if m == "trigger.get":
+        texto = ((p.get("search") or {}).get("description") or "").lower()
+        return ok([{"triggerid": t["triggerid"], "description": t["description"], "priority": t["priority"], "hosts": [_HOST[t["hostid"]]]}
+                   for t in ZBX_TRIGGERS if texto in t["description"].lower()] if p.get("groupids") == ["7"] else [])
+    if m == "event.get":
+        if p.get("eventids"):
+            return ok([{"eventid": e, "clock": str(ZBX_RECUP[e])} for e in p["eventids"] if e in ZBX_RECUP])
+        desde, hasta = int(p.get("time_from", 0)), int(p.get("time_till", 2 ** 40))
+        evs = [e for e in ZBX_EVENTOS if desde <= int(e["clock"]) <= hasta]
+        if p.get("objectids") is not None:
+            evs = [e for e in evs if e["objectid"] in p["objectids"]]
+        elif p.get("groupids") != ["7"]:
+            evs = []
+        return ok(evs)
+    return err("Method not found.", m)
+
+
 class Web(BaseHTTPRequestHandler):
     def _r(self, codigo, cuerpo=b"{}", tipo="application/json", extra=()):
         self.send_response(codigo)
@@ -73,6 +170,10 @@ class Web(BaseHTTPRequestHandler):
     def do_POST(self):
         cuerpo = self.rfile.read(int(self.headers.get("Content-Length") or 0))
         PETICIONES.append({"ruta": self.path, "metodo": "POST", "cuerpo": cuerpo.decode("utf-8", "replace")})
+        if self.path == "/zabbix/api_jsonrpc.php":
+            PETICIONES[-1]["auth"] = self.headers.get("Authorization")
+            codigo, r = zabbix(cuerpo, self.headers)
+            return self._r(codigo, json.dumps(r).encode(), "application/json-rpc")
         if self.path.endswith("/oauth2/v2.0/token"):   # inicio de sesión de Microsoft (Entra ID)
             f = parse_qs(cuerpo.decode())
             ok = f.get("client_id") == ["cid-bueno"] and f.get("client_secret") == ["secreto-bueno"] and f.get("grant_type") == ["client_credentials"]
@@ -147,6 +248,9 @@ class Web(BaseHTTPRequestHandler):
         p, h = self.path, self.headers
         if p == "/_ver":
             return self._r(200, json.dumps({"correos": CORREOS, "peticiones": PETICIONES}).encode())
+        if p.startswith("/_zabbix_version/"):
+            ZBX["version"] = p.split("/")[-1]
+            return self._r(200)
         if p.startswith("/_poner/"):
             _, _, k, v = p.split("/")
             ESTADO[k] = v == "si"

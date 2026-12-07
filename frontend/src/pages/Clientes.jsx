@@ -7,7 +7,7 @@ import { AccionesFila, Campo, Confirmar, Modal, MsgError } from "../components/U
 import { fechaHora, num } from "../util";
 
 const NUEVO = { codigo: "", nombre: "", servicio_soc: true, servicio_noc: false, dia_corte: 1, eps_contratados: "",
-  fuentes_licencia: "", glpi_entidad_id: "", sharepoint_carpeta: "", activo: true };
+  fuentes_licencia: "", glpi_entidad_id: "", sharepoint_carpeta: "", zabbix_grupo: "", activo: true };
 
 function PanelGlpi() {
   const { puede } = useAuth();
@@ -180,7 +180,7 @@ export default function Clientes() {
                 </>}
                 <td>{c.activo ? "Habilitado" : <span className="badge etq">Deshabilitado</span>}</td>
                 {edita && <td><AccionesFila activo={c.activo} uso={c.uso}
-                  onEditar={() => { setError(null); setEditar({ ...NUEVO, ...c, eps_contratados: c.eps_contratados ?? "", fuentes_licencia: c.fuentes_licencia ?? "", glpi_entidad_id: c.glpi_entidad_id ?? "", sharepoint_carpeta: c.sharepoint_carpeta ?? "" }); }}
+                  onEditar={() => { setError(null); setEditar({ ...NUEVO, ...c, eps_contratados: c.eps_contratados ?? "", fuentes_licencia: c.fuentes_licencia ?? "", glpi_entidad_id: c.glpi_entidad_id ?? "", sharepoint_carpeta: c.sharepoint_carpeta ?? "", zabbix_grupo: c.zabbix_grupo ?? "" }); }}
                   onEstado={admin ? () => setConfirmar({ tipo: "estado", c }) : null} onEliminar={admin ? () => setConfirmar({ tipo: "eliminar", c }) : null} /></td>}
               </tr>
             ))}
@@ -218,8 +218,9 @@ export default function Clientes() {
             <Campo etiqueta="Fuentes por licencia"><input type="number" value={editar.fuentes_licencia} onChange={set("fuentes_licencia")} /></Campo>
             <Campo etiqueta="ID de entidad en GLPI"><input type="number" value={editar.glpi_entidad_id} onChange={set("glpi_entidad_id")} disabled={!admin} /></Campo>
             <Campo etiqueta="Carpeta en SharePoint" ayuda="vacío = el código"><input value={editar.sharepoint_carpeta || ""} onChange={set("sharepoint_carpeta")} maxLength={80} placeholder={editar.codigo || "código"} disabled={!admin} /></Campo>
+            <Campo etiqueta="Grupo de hosts en Zabbix" ayuda="vacío = sin Zabbix (datos NOC del informe)"><input value={editar.zabbix_grupo || ""} onChange={set("zabbix_grupo")} maxLength={200} disabled={!admin} /></Campo>
           </div>
-          {!admin && <p className="tenue" style={{ margin: "10px 0 0" }}>El código, el estado, la entidad de GLPI y la carpeta de SharePoint los cambia el Líder SOC o el Administrador.</p>}
+          {!admin && <p className="tenue" style={{ margin: "10px 0 0" }}>El código, el estado, la entidad de GLPI, la carpeta de SharePoint y el grupo de Zabbix los cambia el Líder SOC o el Administrador.</p>}
         </Modal>
       )}
     </>

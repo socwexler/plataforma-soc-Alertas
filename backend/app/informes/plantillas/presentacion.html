@@ -123,6 +123,32 @@
 {% endif %}
 {% endfor %}
 
+{% if noc_zabbix %}{% set Z = noc_zabbix %}{% set ZP = Z.periodos %}{% set mxz = [ZP | map(attribute='total') | max, 1] | max %}
+{{ separador(num.noc_zabbix, 'Gestión de eventos NOC', 'Eventos del monitoreo de infraestructura en Zabbix', 'd4') }}
+<section class="slide" data-title="Eventos NOC · Zabbix" data-notes="{{ t.noc_zabbix }}">
+  {{ cab('Gestión de eventos NOC', n(Z.total), 'eventos', 'en Zabbix') }}
+  <div class="cuerpo"><div class="lay a">
+    <div class="stackv">
+      <div class="panel" data-a style="--d:3"><div class="story lead2" data-fit>{{ parrafos(t.noc_zabbix) }}</div></div>
+      <div class="panel" data-a style="--d:5"><table class="tbl"><thead><tr><th>Criticidad</th>{% for p in ZP %}<th class="n">{{ p.corta }}</th>{% endfor %}</tr></thead><tbody>
+        {% for c in crits %}<tr class="k-{{ c }}" data-crit="{{ c }}"><td class="s"><i class="pto"></i>{{ c }}</td>{% for p in ZP %}<td class="n">{{ n(p.criticidad[c]) }}</td>{% endfor %}</tr>{% endfor %}
+        <tr class="tot"><td>Total</td>{% for p in ZP %}<td class="n">{{ n(p.total) }}</td>{% endfor %}</tr></tbody></table></div>
+    </div>
+    <div class="panel" data-a style="--d:3"><h3>Comparativo de los tres últimos periodos</h3>{{ leyenda() }}
+      <div class="cols" style="height:480px;margin-top:22px">{% for p in ZP %}<div class="col"><div class="tot"><span data-cuenta>{{ n(p.total) }}</span>{% if not loop.first %}{% set dif = p.total - ZP[loop.index0 - 1].total %}<small data-tip="Diferencia frente al periodo anterior">{{ '+' if dif > 0 else '' }}{{ dif }}</small>{% endif %}</div>
+        <div class="stk" style="--ht:{{ (p.total / mxz * 84) | round(2) }}%">{% for c in crits | reverse if p.criticidad[c] %}<i class="k-{{ c }}" data-crit="{{ c }}" style="flex:{{ p.criticidad[c] }} 0 0" data-tip="{{ c }} · {{ p.corta }}&#10;{{ n(p.criticidad[c]) }} eventos ({{ pct(p.criticidad[c], p.total) }})">{% if p.criticidad[c] / mxz > 0.06 %}{{ n(p.criticidad[c]) }}{% endif %}</i>{% endfor %}</div></div>{% endfor %}</div>
+      <div class="colx">{% for p in ZP %}<span{% if loop.last %} class="act"{% endif %}>{{ p.corta }}</span>{% endfor %}</div></div>
+  </div></div>
+</section>
+{% if noc_top %}{% set mxt = [noc_top | map(attribute='total') | max, 1] | max %}
+<section class="slide" data-title="Top de alertas NOC" data-notes="{{ t.noc_zabbix }}">
+  {{ cab('Gestión de eventos NOC', 'Top ' ~ noc_top|length ~ ' de alertas', 'más recurrentes', 'en Zabbix') }}
+  <div class="cuerpo"><div class="stackv"><div class="nota" data-a style="--d:2">{{ n(Z.total) }} eventos en total · {{ n(Z.alertas_distintas) }} alertas distintas · el Top {{ noc_top|length }} concentra el {{ pct(noc_top | sum(attribute='total'), Z.total) }}</div>
+    <div class="hbars" style="--et:860px">{% for x in noc_top %}<div class="hrow" data-a style="--d:{{ loop.index + 2 }}" data-tip="{{ x.nombre }}&#10;{{ n(x.total) }} eventos"><div class="t">{{ x.nombre }}</div><div class="track"><span class="gw" style="--w:{{ [x.total / mxt * 100, 0.8] | max | round(2) }}%"><i class="k-{{ x.criticidad }}" style="width:100%"></i></span></div><div class="v">{{ n(x.total) }}</div></div>{% endfor %}</div>
+  </div></div>
+</section>
+{% endif %}{% endif %}
+
 {% if num.estado %}
 <section class="slide" data-title="Estado del servicio" data-sec="{{ num.estado }}" data-notes="{{ t.fuentes }}&#10;&#10;{{ t.eps }}">
   {{ cab('Estado del servicio', 'Salud de la', 'plataforma') }}
@@ -134,6 +160,16 @@
       <div class="cols" style="height:400px;margin-top:26px">{% if cliente.eps_contratados %}<div class="linea-max" style="bottom:{{ (cliente.eps_contratados / tope * 80) | round(2) }}%">{{ n(cliente.eps_contratados) }} contratados</div>{% endif %}
         {% for p, v in eps_series %}<div class="col"><div class="tot" data-cuenta>{{ n(v) }}</div><div class="stk e" style="--ht:{{ (v / tope * 80) | round(2) }}%" data-tip="{{ p }}&#10;{{ n(v) }} EPS"><i style="flex:1"></i></div></div>{% endfor %}</div>
       <div class="colx">{% for p, v in eps_series %}<span{% if loop.last %} class="act"{% endif %}>{{ p }}</span>{% endfor %}</div></div>{% endif %}
+  </div></div>
+</section>
+{% endif %}
+
+{% if fuentes_noc %}{% set FN = fuentes_noc %}
+<section class="slide" data-title="Fuentes NOC" data-notes="{{ t.fuentes_noc }}">
+  {{ cab('Estado del servicio', 'Fuentes integradas', 'NOC') }}
+  <div class="cuerpo"><div class="lay b">
+    <div class="panel" data-a style="--d:2"><h3>Por plataforma</h3><div class="fila-ring" style="margin-bottom:18px"><b data-cuenta style="font:700 84px/1 Sora">{{ n(FN.total) }}</b><div class="story" data-fit>{{ parrafos(t.fuentes_noc) }}</div></div>{% if FN.por_tipo %}{{ barras(FN.por_tipo[:8], 'tipo', 300, 'e') }}{% endif %}</div>
+    {% if FN.por_estado %}<div class="panel" data-a style="--d:3"><h3>Estado del agente</h3>{{ barras(FN.por_estado[:6], 'estado', 300) }}</div>{% endif %}
   </div></div>
 </section>
 {% endif %}
@@ -152,6 +188,16 @@
 {% endfor %}
 {% endif %}
 
+{% if vpn %}
+<section class="slide" data-title="Inicios de sesión VPN fuera de Colombia" data-notes="{{ t.vpn }}">
+  {{ cab('Eventos de interés', 'Inicios de sesión VPN', 'fuera de Colombia') }}
+  <div class="cuerpo"><div class="lay b">
+    <div class="panel" data-a style="--d:2"><h3>Por país<small>{{ n(vpn.total) }} inicios · {{ n(vpn.usuarios) }} usuarios</small></h3><div class="story" data-fit style="margin-bottom:18px">{{ parrafos(t.vpn) }}</div>{% if vpn.paises %}{{ barras(vpn.paises[:8], 'pais', 260, 'e') }}{% endif %}</div>
+    <div class="panel" data-a style="--d:3"><h3>Usuarios<small>top {{ vpn.por_usuario[:12] | length }}</small></h3>{% if vpn.por_usuario %}<table class="tbl"><thead><tr><th>Usuario</th><th>País</th><th class="n">Inicios</th></tr></thead><tbody>{% for x in vpn.por_usuario[:12] %}<tr><td class="s">{{ x.usuario }}</td><td>{{ x.pais }}</td><td class="n">{{ n(x.total) }}</td></tr>{% endfor %}</tbody></table>{% else %}<p>Sin inicios de sesión desde fuera de Colombia.</p>{% endif %}</div>
+  </div></div>
+</section>
+{% endif %}
+
 {% if puertos_ent or puertos_sal %}
 <section class="slide" data-title="Puertos no comunes" data-notes="{{ t.puertos }}">
   {{ cab('Eventos de interés', 'Puertos no comunes', 'con conexión aceptada') }}
@@ -168,6 +214,23 @@
   <div class="cuerpo"><div class="stackv"><div class="story lead2" data-fit data-a style="--d:2">{{ parrafos(t.ips) }}</div>{{ barras(ips, 'ataque', 760) }}</div></div>
 </section>
 {% endif %}
+
+{% if portales %}{% for grupo in portales.portales | batch(16) %}
+<section class="slide" data-title="Disponibilidad de portales web{% if not loop.first %} ({{ loop.index }}){% endif %}" data-notes="{{ t.portales }}">
+  {{ cab('Eventos de interés', 'Disponibilidad', 'de portales web') }}
+  <div class="cuerpo"><div class="stackv">{% if loop.first %}<div class="story lead2" data-fit data-a style="--d:2">{{ parrafos(t.portales) }}</div>{% endif %}
+    <div class="hbars" style="--et:560px">{% for x in grupo %}<div class="hrow" data-a style="--d:{{ loop.index + 2 }}" data-tip="{{ x.nombre }}&#10;Disponible el {{ ('%.2f' % x.disponibilidad) | replace('.', ',') }} %{% if x.caidas %}&#10;{{ x.caidas }} caídas · {{ x.tiempo_caido }} sin servicio{% endif %}"><div class="t">{{ x.nombre }}</div><div class="track"><span class="gw" style="--w:100%"><i style="--k:#2bb673;flex:{{ x.disponibilidad }} 0 0"></i>{% if x.problemas %}<i style="--k:#ff2d5f;flex:{{ [x.problemas, 0.4] | max }} 0 0"></i>{% endif %}</span></div><div class="v">{{ ('%.2f' % x.disponibilidad) | replace('.', ',') }} %</div></div>{% endfor %}</div>
+  </div></div>
+</section>
+{% endfor %}
+{% if portales.indisponibilidad %}
+<section class="slide" data-title="Indisponibilidades de portales web" data-notes="{{ t.portales }}">
+  {{ cab('Eventos de interés', 'Indisponibilidades', 'de portales web') }}
+  <div class="cuerpo"><div class="panel" data-a style="--d:2"><table class="tbl"><thead><tr><th>Inicio</th><th>Recuperación</th><th>Problema</th><th class="n">Duración</th></tr></thead><tbody>
+    {% for x in portales.indisponibilidad[:12] %}<tr><td style="white-space:nowrap">{{ x.inicio }}</td><td style="white-space:nowrap">{{ x.recuperado or 'Sin recuperar' }}</td><td>{{ x.problema | truncate(110, True, '…') }}</td><td class="n">{{ x.duracion }}</td></tr>{% endfor %}
+  </tbody></table>{% if portales.indisponibilidad | length > 12 %}<p class="nota" style="margin-top:14px">{{ portales.indisponibilidad | length }} indisponibilidades en total: el detalle está en el anexo.</p>{% endif %}</div></div>
+</section>
+{% endif %}{% endif %}
 
 {% if boletines %}{{ separador(num.boletines, 'Inteligencia de amenazas', 'Boletines enviados durante el periodo', 'd4') }}
 {% for grupo in boletines | batch(2) %}

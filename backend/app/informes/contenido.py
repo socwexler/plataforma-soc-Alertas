@@ -38,9 +38,16 @@ def armar(informe, metricas: dict, svg: bool = False) -> dict:
             "sla_pct": pct(actual["dentro_sla"], actual["con_tiempo"]) if actual["con_tiempo"] else None,
         }
 
+    # NOC con Zabbix (decisión del usuario, 2026-12-07): cuenta los eventos de Zabbix; los casos WXNOC van aparte
+    nz = an.get("noc_zabbix")
+    if nz:
+        num["noc_zabbix"] = sec("Gestión de eventos de NOC (Zabbix)", ["Eventos del monitoreo", "Top 10 de alertas"])
+
     fuentes = an.get("fuentes")
+    fuentes_noc = an.get("agentes_noc") or an.get("fuentes_noc")
     eps_hist = an.get("eps_historico") or []
     subs_estado = (["Fuentes integradas"] if fuentes or informe.fuentes_integradas else []) + \
+                  (["Fuentes NOC"] if fuentes_noc else []) + \
                   (["Promedio de EPS"] if informe.eps_promedio or eps_hist else [])
     if subs_estado:
         num["estado"] = sec("Estado del servicio", subs_estado)
@@ -50,12 +57,18 @@ def armar(informe, metricas: dict, svg: bool = False) -> dict:
         interes.append("Eventos de países diferentes a Colombia entrantes permitidos")
     if an.get("paises_salientes"):
         interes.append("Eventos de países diferentes a Colombia salientes permitidos")
+    vpn = an.get("vpn")
+    if vpn:
+        interes.append("Inicios de sesión VPN fuera de Colombia")
     puertos = an.get("puertos") or {}
     if puertos.get("entrantes") or puertos.get("salientes"):
         interes.append("Puertos no comunes con conexión aceptada entrantes/salientes permitidos")
     ips = an.get("ips") or {}
     if ips.get("bloqueados"):
         interes.append("Top de ataques detectados por IPS bloqueados")
+    portales = an.get("portales_web")
+    if portales and portales.get("portales"):
+        interes.append("Disponibilidad de portales web")
     if interes:
         num["interes"] = sec("Eventos de interés", interes)
     if informe.boletines:
@@ -72,9 +85,15 @@ def armar(informe, metricas: dict, svg: bool = False) -> dict:
     if informe.eps_promedio:
         kpis.append(("Promedio de EPS", f"{informe.eps_promedio:,.0f}".replace(",", "."),
                      f"de {n(cl.eps_contratados)} contratados" if cl.eps_contratados else "eventos por segundo"))
+    if nz:
+        kpis.append(("Eventos NOC", n(nz["total"]), "del monitoreo en Zabbix"))
     total_fuentes = informe.fuentes_integradas or (fuentes or {}).get("total")
     if total_fuentes:
         kpis.append(("Fuentes integradas", n(total_fuentes), "en FortiSIEM"))
+    if fuentes_noc:
+        kpis.append(("Fuentes NOC", n(fuentes_noc["total"]), "integradas al monitoreo NOC"))
+    if portales and portales.get("portales"):
+        kpis.append(("Disponibilidad web", f"{portales['promedio']:.2f} %".replace(".", ","), f"promedio de {n(len(portales['portales']))} portales"))
     if informe.boletines_enviados is not None or informe.boletines:
         kpis.append(("Boletines enviados", n(informe.boletines_enviados if informe.boletines_enviados is not None else len(informe.boletines)), "de inteligencia de amenazas"))
     soc = serv.get("SOC") or next(iter(serv.values()), None)
@@ -101,6 +120,9 @@ def armar(informe, metricas: dict, svg: bool = False) -> dict:
         "ips": (ips.get("bloqueados") or [])[:10],
         "svg_ips": g.barras_h([(x["ataque"], x["total"]) for x in (ips.get("bloqueados") or [])[:10]], ancho=900, etiqueta_max=80) if svg else None,
         "boletines": informe.boletines or [],
+        "noc_zabbix": nz, "fuentes_noc": fuentes_noc, "vpn": vpn,
+        "noc_top": [{"nombre": f"{x['host']} · {x['alerta']}", "total": x["total"], "criticidad": x["criticidad"]} for x in (nz or {}).get("top") or []],
+        "portales": portales if portales and portales.get("portales") else None,
         "recomendaciones": [r.strip(" •-\t") for r in (tx.get("recomendaciones") or "").split("\n") if r.strip()],
         "generado": date.today().strftime("%d/%m/%Y"),
         "n": n, "pct": pct,

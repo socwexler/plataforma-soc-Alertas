@@ -53,7 +53,7 @@ def crear(datos: ClienteIn, db: Session = Depends(get_db), yo: Usuario = Depends
 
 
 # Campos que solo cambia quien tiene clientes.admin (Líder y Admin): identifican al cliente o lo conectan con otros sistemas
-_SOLO_ADMIN = {"codigo": "el código", "activo": "el estado", "glpi_entidad_id": "la entidad de GLPI", "sharepoint_carpeta": "la carpeta de SharePoint"}
+_SOLO_ADMIN = {"codigo": "el código", "activo": "el estado", "glpi_entidad_id": "la entidad de GLPI", "sharepoint_carpeta": "la carpeta de SharePoint", "zabbix_grupo": "el grupo de Zabbix"}
 
 
 @router.put("/{cid}", response_model=ClienteOut)

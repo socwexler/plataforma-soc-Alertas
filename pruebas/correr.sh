@@ -52,6 +52,7 @@ MSYS_NO_PATHCONV=1 prueba e2e_glpi_evidencias "$(w "$P")"   # evidencias con des
 MSYS_NO_PATHCONV=1 prueba e2e_sharepoint "$(w "$D/plataforma-soc/datos/sharepoint")" "$(w "$R")"   # anexos desde SharePoint (carpeta y Graph)
 MSYS_NO_PATHCONV=1 prueba e2e_sp_envio "$(w "$D/plataforma-soc/datos/sharepoint")"   # envío de los anexos a SharePoint: después de e2e_sharepoint
 MSYS_NO_PATHCONV=1 prueba e2e_bitacora "$(w "$D/plataforma-soc/datos/sharepoint")"   # bitácora Excel de respaldo: formato, importación y envío
+prueba e2e_zabbix                                # Zabbix por API (simulador), VPN y anexo Excel del informe
 prueba e2e_anexos_fsm                            # disponibilidad del SIEM (fuentes) y EPS del periodo en una columna
 MSYS_NO_PATHCONV=1 prueba e2e_glpi_entidades     # script que crea en GLPI una entidad por cliente
 prueba e2e_seguridad                             # límite de ingreso, cabeceras y API sin root: va al final (bloquea la IP)

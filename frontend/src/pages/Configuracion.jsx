@@ -8,13 +8,14 @@ import BitacoraRespaldo from "../components/BitacoraRespaldo";
 import { copiarTexto, duracion, fecha, fechaHora, num, olvidarGlpi } from "../util";
 
 const PESTANAS = [["sistema", "Estado"], ["general", "General"], ["correo_cliente", "Correo al cliente"], ["avisos", "Avisos internos"],
-  ["glpi", "GLPI"], ["fortisiem", "FortiSIEM"], ["sharepoint", "SharePoint"], ["conexiones", "Otras APIs"], ["claves", "Claves de acceso"]];
+  ["glpi", "GLPI"], ["fortisiem", "FortiSIEM"], ["zabbix", "Zabbix"], ["sharepoint", "SharePoint"], ["conexiones", "Otras APIs"], ["claves", "Claves de acceso"]];
 const INTRO = {
   general: "Parámetros de toda la plataforma. El SLA es el tiempo entre la alerta del SIEM y el reporte al cliente: cambia el cumplimiento en inicio, tablero, casos e informes en borrador; los finales no cambian.",
   correo_cliente: "Datos fijos del borrador de alerta. Los destinatarios de cada cliente se administran en Clientes → Correos. La plataforma no envía correos a clientes.",
   avisos: "Correos automáticos solo para el equipo de Wexler: casos por revisar, devueltos y fallas de GLPI. Llevan número, cliente, alerta y criticidad, sin el detalle del caso.",
   glpi: "Integración de tickets con GLPI 10 u 11 (API «Legacy»). El estado del ticket sigue al del caso según lo que elija abajo.",
   fortisiem: "Guarda y prueba la conexión. Por ahora los anexos se siguen cargando por archivo en cada informe.",
+  zabbix: "Solo lectura, para el informe de los clientes con monitoreo NOC en Zabbix: eventos de los tres periodos, Top 10 de alertas, disponibilidad de portales web y estado de los agentes. Cada cliente se asocia a su grupo de hosts (menú Clientes) y en el informe se usa «Traer de Zabbix».",
   sharepoint: "Anexos del informe en las carpetas de SharePoint: se traen de allá o se envían los cargados en el informe; y la bitácora Excel de respaldo, que se envía sola (nunca se borra nada). «Carpeta sincronizada» usa la carpeta de OneDrive montada en el equipo (SHAREPOINT_CARPETA_LOCAL en el .env); «Microsoft Graph» necesita una aplicación de Entra ID con Sites.Selected y rol write sobre el sitio.",
 };
 
@@ -291,6 +292,7 @@ export default function Configuracion() {
             return <div>Conexión correcta: {r.carpetas_base} carpetas en la carpeta base.
               {r.tipos.map((t) => <div key={t.tipo}>· <b>{t.nombre}:</b> {t.error || `${t.carpeta}${t.sin_carpeta.length ? ` · sin subcarpeta: ${t.sin_carpeta.join(", ")}` : " · todos los clientes tienen subcarpeta"}`}</div>)}</div>;
           }} />}
+          {tab === "zabbix" && <Probar titulo="Probar la conexión" boton="Probar Zabbix" ejecutar={async () => { const r = await api("/config/zabbix/probar", { metodo: "POST" }); return `Conexión correcta con Zabbix ${r.version}: el token ve ${r.grupos} grupos de hosts.`; }} />}
           {tab === "fortisiem" && <Probar titulo="Probar la conexión" boton="Probar FortiSIEM" ejecutar={async () => { const r = await api("/config/fortisiem/probar", { metodo: "POST" }); return `FortiSIEM aceptó las credenciales (${r.ms} ms).`; }} />}
         </Grupo>
       )}

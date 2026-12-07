@@ -9,19 +9,19 @@ from fastapi import APIRouter, Depends, HTTPException, UploadFile
 from fastapi.responses import HTMLResponse, Response
 from pydantic import BaseModel, Field
 from sqlalchemy import delete, select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, undefer
 from sqlalchemy.orm.attributes import flag_modified
 
-from .. import adjuntos, imagenes, sharepoint
+from .. import adjuntos, imagenes, sharepoint, zabbix
 from ..auditoria import registrar
 from ..config import settings
 from ..db import get_db
 from ..informes import anexos as ax
 from ..informes import metricas as mt
-from ..informes import presentacion_html, word
+from ..informes import anexo_excel, presentacion_html, word
 from ..informes.contenido import armar
 from ..informes.convertidor import ErrorConversion
-from ..informes.periodos import etiqueta, nombre_informe, periodo
+from ..informes.periodos import etiqueta, etiqueta_corta, nombre_informe, periodo, ultimos
 from ..informes.textos import CLAVES, generar
 from ..models import AnexoArchivo, Cliente, ImagenInforme, Informe, Usuario
 from ..security import requiere
@@ -60,11 +60,13 @@ def _detalle(db: Session, inf: Informe) -> dict:
     return {
         **_resumen(inf),
         "sharepoint": sharepoint.activo(),
+        "zabbix": {"activo": zabbix.activo(), "grupo": inf.cliente.zabbix_grupo, **(an.get("zabbix") or {})},
         "eps_promedio": inf.eps_promedio, "fuentes_integradas": inf.fuentes_integradas,
         "boletines_enviados": inf.boletines_enviados, "boletines": inf.boletines or [], "actividades": inf.actividades or [],
         "textos": inf.textos or {}, "claves_textos": CLAVES, "archivos": inf.archivos or [],
         "anexos_resumen": {**{k: ax.resumen({"tipo": k, "datos": v}) for k, v in an.items()
-                              if v and k in ("paises_entrantes", "paises_salientes", "puertos", "ips", "fuentes", "fuentes_noc")},
+                              if v and k in ("paises_entrantes", "paises_salientes", "puertos", "ips", "fuentes", "fuentes_noc", "vpn",
+                                             "noc_zabbix", "portales_web", "agentes_noc")},
                            # el histórico se guarda como eps_historico (cargado o heredado del informe anterior)
                            **({"eps": ax.resumen({"tipo": "eps", "datos": an["eps_historico"]})} if an.get("eps_historico") else {})},
         "eps_historico": an.get("eps_historico") or [],
@@ -85,23 +87,31 @@ def _tipo_envio(leidos: list[dict]) -> str | None:
             k = "eps"
         elif k == "fuentes" and "noc" in t["origen"].lower():
             k = "fuentes_noc"
-        if k in sharepoint.TIPOS or k == "fuentes_noc":
+        if k in sharepoint.TIPOS or k in ("fuentes_noc", "vpn"):
             tipos.add(k)
     return tipos.pop() if len(tipos) == 1 else None
 
 
-def _guardar_original(db: Session, inf: Informe, archivo: str, contenido: bytes, leidos: list[dict], yo: Usuario) -> str | None:
+# anexos que tienen carpeta en SharePoint (la VPN no: su original solo va al anexo Excel)
+ENVIABLES = (*sharepoint.TIPOS, "fuentes_noc")
+
+
+def _guardar_original(db: Session, inf: Informe, archivo: str, contenido: bytes, leidos: list[dict], yo: Usuario,
+                      origen: str = "manual", ruta: str | None = None) -> str | None:
+    """Guarda el archivo tal como llegó (uno por anexo): se envía a SharePoint si es manual y alimenta el anexo Excel."""
     tipo = _tipo_envio(leidos)
     if not tipo:
         return None
     db.execute(delete(AnexoArchivo).where(AnexoArchivo.informe_id == inf.id, AnexoArchivo.tipo == tipo))
     db.add(AnexoArchivo(informe_id=inf.id, tipo=tipo, nombre=(archivo or "anexo.csv")[:260], tamano=len(contenido),
-                        sha256=hashlib.sha256(contenido).hexdigest(), contenido=contenido, subido_por=yo.nombre))
+                        sha256=hashlib.sha256(contenido).hexdigest(), contenido=contenido, subido_por=yo.nombre,
+                        origen=origen, ruta=ruta))
     return tipo
 
 
 def _envios(db: Session, inf: Informe) -> list[dict]:
-    filas = db.scalars(select(AnexoArchivo).where(AnexoArchivo.informe_id == inf.id).order_by(AnexoArchivo.tipo)).all()
+    filas = db.scalars(select(AnexoArchivo).where(AnexoArchivo.informe_id == inf.id, AnexoArchivo.origen == "manual",
+                                                 AnexoArchivo.tipo.in_(ENVIABLES)).order_by(AnexoArchivo.tipo)).all()
     nombres = {**{t: n for t, (n, _) in sharepoint.TIPOS.items()}, "fuentes_noc": "Fuentes integradas (NOC)"}
     return [{"tipo": a.tipo, "nombre_tipo": nombres.get(a.tipo, a.tipo), "archivo": a.nombre, "tamano": a.tamano,
              "subido_por": a.subido_por, "creado_en": a.creado_en,
@@ -140,7 +150,7 @@ def sharepoint_enviar(iid: int, datos: Envio, db: Session = Depends(get_db), yo:
     inf = _obtener(db, iid)
     if not sharepoint.activo():
         raise HTTPException(400, "La integración con SharePoint no está activada (Configuración → SharePoint)")
-    q = select(AnexoArchivo).where(AnexoArchivo.informe_id == inf.id)
+    q = select(AnexoArchivo).where(AnexoArchivo.informe_id == inf.id, AnexoArchivo.origen == "manual", AnexoArchivo.tipo.in_(ENVIABLES))
     q = q.where(AnexoArchivo.tipo.in_(datos.tipos)) if datos.tipos else q.where(AnexoArchivo.enviado_en.is_(None))
     lista = db.scalars(q.order_by(AnexoArchivo.tipo)).all()
     if not lista:
@@ -332,8 +342,9 @@ async def cargar_anexos(iid: int, archivos: list[UploadFile], db: Session = Depe
             errores.append(str(e))
             continue
         tipo_sp = _guardar_original(db, inf, a.filename, contenido, leidos, yo)
-        resultados.append(_aplicar_anexo(inf, a.filename, leidos, yo,
-                                         **({} if tipo_sp else {"sharepoint": "no se envía: trae varios anexos o ninguno de las carpetas"})))
+        nota = None if tipo_sp in ENVIABLES else "no se envía: no tiene carpeta en SharePoint" if tipo_sp \
+            else "no se envía: trae varios anexos o ninguno de las carpetas"
+        resultados.append(_aplicar_anexo(inf, a.filename, leidos, yo, **({"sharepoint": nota} if nota else {})))
     db.commit()
     return {"resultados": resultados, "errores": errores, "informe": _detalle(db, inf)}
 
@@ -400,7 +411,7 @@ def sharepoint_traer(iid: int, datos: TraerSP, db: Session = Depends(get_db), yo
             errores.append(f"{nombre_tipo}: {b['error']}")
             continue
         try:
-            leidos = ax.leer_anexo(b["archivo"], b["contenido"])
+            leidos = ax.leer_anexo(b["archivo"], b["contenido"])   # sin la carpeta: un archivo de entrantes en salientes se rechaza
         except ax.ErrorAnexo as e:
             errores.append(f"{nombre_tipo}: {e}")
             continue
@@ -412,12 +423,44 @@ def sharepoint_traer(iid: int, datos: TraerSP, db: Session = Depends(get_db), yo
             errores.append(f"{nombre_tipo}: {b['archivo']} se reconoció como {hallado}, no como {nombre_tipo}{nota}; no se cargó")
             continue
         mod = b["modificado"].astimezone(TZ).isoformat(timespec="minutes") if b["modificado"] else None
-        tipo_sp = _tipo_envio(leidos)
-        if tipo_sp:
-            db.execute(delete(AnexoArchivo).where(AnexoArchivo.informe_id == inf.id, AnexoArchivo.tipo == tipo_sp))
+        _guardar_original(db, inf, b["archivo"], b["contenido"], leidos, yo, origen="sharepoint", ruta=b["ruta"])
         resultados.append(_aplicar_anexo(inf, b["archivo"], leidos, yo, origen="SharePoint", ruta=b["ruta"], modificado=mod))
     db.commit()
     return {"resultados": resultados, "errores": errores, "informe": _detalle(db, inf)}
+
+
+@router.post("/{iid}/zabbix")
+def zabbix_traer(iid: int, db: Session = Depends(get_db), yo: Usuario = Depends(requiere("informes.editar"))):
+    """Trae de Zabbix los eventos NOC de los tres periodos, la disponibilidad de los portales web y los agentes del grupo
+    del cliente. Reemplaza lo traído antes; queda congelado con el informe final."""
+    inf = _obtener(db, iid)
+    _editable(inf)
+    cl = inf.cliente
+    if not cl.zabbix_grupo:
+        raise HTTPException(400, f"El cliente {cl.codigo} no tiene grupo de Zabbix (menú Clientes)")
+    periodos = [(i, f, etiqueta_corta(i, f)) for i, f in ultimos(inf.periodo_inicio, cl.dia_corte, 3)]
+    try:
+        datos = zabbix.traer(cl.zabbix_grupo, periodos)
+    except zabbix.ErrorZabbix as e:
+        raise HTTPException(400 if "no está configurada" in str(e) else 502, str(e))
+    anexos = dict(inf.anexos or {})
+    for k in ("noc_zabbix", "portales_web", "agentes_noc"):
+        if datos.get(k):
+            anexos[k] = datos[k]
+        else:
+            anexos.pop(k, None)
+    anexos["zabbix"] = datos["zabbix"]
+    inf.anexos = anexos
+    flag_modified(inf, "anexos")
+    resumen = [f"{ax.NOMBRES_ZABBIX[k]}: {ax.resumen({'tipo': k, 'datos': datos[k]})}" for k in ("noc_zabbix", "portales_web", "agentes_noc") if datos.get(k)]
+    inf.archivos = [*(inf.archivos or []), {"archivo": f"Zabbix · grupo {cl.zabbix_grupo}", "origen": "Zabbix", "por": yo.nombre,
+                                            "fecha": datetime.now(TZ).isoformat(timespec="minutes"),
+                                            "tablas": [{"tipo": k, "nombre": ax.NOMBRES_ZABBIX[k], "origen": "Zabbix", "filas": 0,
+                                                        "resumen": ax.resumen({"tipo": k, "datos": datos[k]})}
+                                                       for k in ("noc_zabbix", "portales_web", "agentes_noc") if datos.get(k)]}]
+    registrar(db, yo, "traer", f"datos de Zabbix del informe {cl.codigo} {nombre_informe(inf.periodo_inicio)}", "; ".join(resumen))
+    db.commit()
+    return {"resumen": resumen, "informe": _detalle(db, inf)}
 
 
 @router.delete("/{iid}/anexos/{tipo}")
@@ -426,6 +469,8 @@ def quitar_anexo(iid: int, tipo: str, db: Session = Depends(get_db), _=Depends(r
     _editable(inf)
     anexos = dict(inf.anexos or {})
     anexos.pop(tipo, None)
+    if not any(anexos.get(k) for k in ("noc_zabbix", "portales_web", "agentes_noc")):
+        anexos.pop("zabbix", None)
     inf.anexos = anexos
     db.execute(delete(AnexoArchivo).where(AnexoArchivo.informe_id == inf.id, AnexoArchivo.tipo == tipo))   # en SharePoint no se borra
     db.commit()
@@ -492,6 +537,20 @@ def descargar_word(iid: int, db: Session = Depends(get_db), _=Depends(requiere("
     inf = _obtener(db, iid)
     docx, _pdf = word.generar(armar(inf, _metricas(db, inf)))
     return _archivo(docx, DOCX, _nombre_archivo(inf, "docx"))
+
+
+XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+
+
+@router.get("/{iid}/anexo.xlsx")
+def descargar_anexo(iid: int, db: Session = Depends(get_db), _=Depends(requiere("informes.ver"))):
+    """Anexo Excel del informe: encabezado de Wexler y una hoja por cada anexo (eventos, fuentes, países, puertos, IPS,
+    VPN, NOC de Zabbix, portales web), con las filas de los archivos originales cuando están guardados."""
+    inf = _obtener(db, iid)
+    originales = {a.tipo: a for a in db.scalars(select(AnexoArchivo).where(AnexoArchivo.informe_id == inf.id)
+                                                .options(undefer(AnexoArchivo.contenido)))}
+    datos = anexo_excel.generar(inf, _metricas(db, inf), etiqueta(inf.periodo_inicio, inf.periodo_fin), originales)
+    return _archivo(datos, XLSX, "Anexo_" + _nombre_archivo(inf, "xlsx"))
 
 
 @router.get("/{iid}/pdf")

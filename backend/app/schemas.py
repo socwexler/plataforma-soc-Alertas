@@ -57,6 +57,7 @@ class ClienteIn(BaseModel):
     fuentes_licencia: int | None = None
     glpi_entidad_id: int | None = None
     sharepoint_carpeta: str | None = Field(default=None, max_length=80, pattern=r"^[^/\\:*?\"<>|\x00-\x1f]*$")
+    zabbix_grupo: str | None = Field(default=None, max_length=200)
     activo: bool = True
 
     @field_validator("sharepoint_carpeta")
@@ -65,6 +66,14 @@ class ClienteIn(BaseModel):
         v = (v or "").strip()
         if v in (".", ".."):
             raise ValueError("Nombre de carpeta no válido")
+        return v or None
+
+    @field_validator("zabbix_grupo")
+    @classmethod
+    def _grupo(cls, v):
+        v = " ".join((v or "").split())
+        if any(ord(c) < 32 for c in v):
+            raise ValueError("Nombre de grupo no válido")
         return v or None
 
 

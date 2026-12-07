@@ -230,13 +230,30 @@ En el menú **Informes**: elija el cliente y el periodo, y pulse **Crear informe
    | Fuentes integradas | Listado con `Nombre`, `IP`, `TIPO` y estado, o el de disponibilidad del SIEM (`Dispositivo`, `Dirección IP`, `Fabricante`, `Modelo`, `Estado FortiSIEM`, `Enviando logs (SI/NO)`): el fabricante hace de tipo y `NA` cuenta como «sin dato», no como que no envía. |
    | EPS del periodo | Exporte de una sola columna con el promedio, p. ej. `AVG(Incoming Event Rate)`. Queda como *Promedio de EPS* del informe (reemplaza el anterior); el histórico no cambia. |
    | Histórico de EPS | `Mes Periodo` + `Cantidad`, uno por fila. |
-   | Todo junto | El Excel que hoy alimenta Power BI (uno por cliente), con sus hojas Paises_*, Puertos_*, IPs, Fuentes*, EPS y Boletines_Inteligencia. |
+   | Inicios de sesión VPN | Exporte de FortiSIEM con usuario, país y dirección de origen (`receivedtime`, `sourceaddress`, `eventcountry`, `accountname`, `count`…). Se cuentan los inicios desde fuera de Colombia, por país y por usuario. El original se guarda para el anexo Excel; no tiene carpeta en SharePoint. |
+   | Todo junto | El Excel que hoy alimenta Power BI (uno por cliente), con sus hojas Paises_*, Puertos_*, IPs, Fuentes*, EPS y Boletines_Inteligencia; o el anexo mensual de Wexler (encabezado de 4 a 12 filas; países entrantes/salientes según el nombre de la hoja; puertos en dos tablas lado a lado, entrantes a la izquierda y salientes a la derecha; el total de cada país es el que está junto a él). |
 
 2. **Datos del servicio:** promedio de EPS, fuentes integradas y boletines enviados. Las fuentes y el histórico de EPS se heredan del informe anterior. Al cargar otro archivo de fuentes, el total se actualiza, salvo que se haya escrito a mano.
 3. **Boletines de inteligencia** del periodo.
 4. **Textos:** se redactan solos con los datos (resumen del trimestre, alertas, categorías, fuentes, países, IPS, recomendaciones y conclusiones). Se pueden editar, y **Regenerar** vuelve a redactarlos con los datos actuales.
 
-Las secciones sin datos (por ejemplo, sin anexo de IPS) se omiten del informe, y la numeración se ajusta sola.
+Las secciones sin datos (por ejemplo, sin anexo de IPS) se omiten del informe, y la numeración se ajusta sola. Así cada cliente tiene su propio informe sin configurar nada (decisión del 2026-12-07): con VPN, portales web o NOC de Zabbix aparecen esas secciones.
+
+### Zabbix (NOC, portales web y agentes)
+
+Para los clientes con monitoreo en Zabbix (decisión del 2026-12-07; API JSON-RPC, solo lectura):
+
+- *Configuración → Zabbix*: URL de la API (`…/api_jsonrpc.php`), token de API (de un usuario de solo lectura sobre los grupos de los clientes; se guarda cifrado), verificar el certificado y el texto con que se reconocen los disparadores de los portales (por defecto `Indisponibilidad del servicio web`). **Probar Zabbix** muestra la versión y cuántos grupos ve el token. Desde Zabbix 6.4 el token va en la cabecera `Authorization`; en las anteriores, en el campo `auth`.
+- En la ficha del cliente, **Grupo de hosts en Zabbix** (lo cambia el Líder o el Administrador).
+- En el informe, **Traer de Zabbix** guarda y deja congelado con el informe final:
+  - **Eventos NOC**: eventos de problema de los tres periodos (con el corte del cliente, en hora de Colombia), por criticidad (Disaster = Crítica, High = Alta, Average = Media, el resto Baja), el Top 10 por host y alerta y la lista del periodo. Para estos clientes la sección *Gestión de eventos de NOC (Zabbix)* cuenta estos eventos; los casos WXNOC de la plataforma siguen en su sección.
+  - **Disponibilidad de portales web**: por cada disparador cuyo nombre contiene el texto configurado, el porcentaje del periodo sin problema (las caídas que empezaron antes del periodo cuentan solo desde su inicio) y el detalle de cada indisponibilidad. El nombre del portal sale de las comillas del disparador, con «(externo)» o «(interno)».
+  - **Fuentes NOC**: los hosts monitoreados del grupo con el estado del agente (Activo, Sin datos del agente, Sin agente) y la plataforma según sus plantillas (Windows, Linux, Fortinet…).
+- Solo se ha probado con un simulador: falta probarlo con el Zabbix real.
+
+### Anexo Excel del informe
+
+**Descargar anexo Excel** (en el informe) arma el libro que acompaña al informe, con el encabezado de Wexler (empresa, proceso, «ANEXO INFORME MENSUAL», cliente y periodo) y una hoja por cada anexo que tenga: Eventos (SOC/NOC, de las métricas, congeladas con el informe final), Eventos_NOC (con los de Zabbix), Fuentes, Dispositivos_NOC, Paises entrantes/salientes, Inicio de sesion VPN, Puertos, Tipos de ataques, Disponibilidad e Indisponibilidad. Las de FortiSIEM llevan las filas del archivo original (cargado o traído de SharePoint); si no está guardado (cargas anteriores a la 0020), el resumen. Los textos se escriben siempre como texto (nunca fórmula).
 
 ### Anexos y SharePoint
 

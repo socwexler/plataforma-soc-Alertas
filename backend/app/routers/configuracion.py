@@ -239,6 +239,20 @@ def probar_fortisiem(_=Depends(ADMIN)):
     return r
 
 
+@router.post("/zabbix/probar")
+def probar_zabbix(_=Depends(ADMIN)):
+    from .. import zabbix
+    if not zabbix.activo():
+        raise HTTPException(400, "Guarde primero la URL y el token de Zabbix")
+    try:
+        cfg.validar_host(cfg.urlsplit(settings.zabbix_url).hostname)
+        return zabbix.probar()
+    except cfg.ErrorConfig as e:
+        raise HTTPException(422, str(e))
+    except zabbix.ErrorZabbix as e:
+        raise HTTPException(502, str(e))
+
+
 @router.get("/sharepoint/estado")
 def estado_sharepoint(_=Depends(ADMIN)):
     """Avance de la configuración, para la guía de pasos (no se conecta a SharePoint)."""

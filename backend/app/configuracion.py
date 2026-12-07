@@ -100,6 +100,13 @@ GRUPOS: dict[str, dict] = {
         C("fortisiem_clave", "Contraseña", "secreto"),
         C("fortisiem_verificar_ssl", "Verificar el certificado", "si_no"),
     ]},
+    "zabbix": {"titulo": "Zabbix", "url": ("zabbix_url",), "campos": [
+        C("zabbix_url", "URL de la API", "url", opcional=True, ayuda="termina en /api_jsonrpc.php; vacío desactiva la integración"),
+        C("zabbix_token", "Token de API", "secreto", ayuda="Usuario de Zabbix con permiso de solo lectura sobre los grupos de los clientes"),
+        C("zabbix_verificar_ssl", "Verificar el certificado", "si_no"),
+        C("zabbix_portales_texto", "Texto de los disparadores de portales web", "texto",
+          ayuda="la disponibilidad de cada portal se calcula con los disparadores cuyo nombre contiene este texto"),
+    ]},
     "sharepoint": {"titulo": "SharePoint (anexos del informe y bitácora de respaldo)",
                    "url": ("sharepoint_login_url", "sharepoint_graph_url", "sharepoint_tenant", "sharepoint_cliente_id"), "campos": [
         C("sharepoint_modo", "Origen", "opcion", opciones=["no", "carpeta", "graph"],

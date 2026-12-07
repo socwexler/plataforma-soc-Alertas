@@ -144,6 +144,17 @@
 {% endif %}
 {% endfor %}
 
+{% if noc_zabbix %}{% set Z = noc_zabbix %}{% set ZP = Z.periodos %}{% set mxz = [ZP | map(attribute='total') | max, 1] | max %}
+<section class="slide" data-title="Eventos NOC · Zabbix" data-sec="{{ num.noc_zabbix }}" data-notes="{{ t.noc_zabbix }}">
+  {{ cab('Gestión de eventos NOC', 'Monitoreo en Zabbix', [('Eventos del periodo', n(Z.total)), ('Alertas distintas', n(Z.alertas_distintas))]) }}
+  <div class="cuerpo"><div class="g" style="grid-template-columns:1fr 1.4fr">
+    <div class="filas" style="grid-template-rows:1fr auto"><div class="tj" data-a style="--d:2"><h3>{{ ico('bars') }}Tres últimos periodos</h3><div class="cols" style="flex:1;min-height:220px">{% for p in ZP %}<div class="col"><div class="tot">{{ n(p.total) }}</div><div class="stk" style="--ht:{{ (p.total / mxz * 78) | round(2) }}%">{% for c in crits | reverse if p.criticidad[c] %}<i class="k-{{ c }}" style="flex:{{ p.criticidad[c] }} 0 0" data-tip="{{ c }}: {{ n(p.criticidad[c]) }}"></i>{% endfor %}</div></div>{% endfor %}</div><div class="colx">{% for p in ZP %}<span{% if loop.last %} class="act"{% endif %}>{{ p.corta }}</span>{% endfor %}</div></div>
+      <div class="tj gris" data-a style="--d:3"><div class="story" data-fit>{{ parrafos(t.noc_zabbix) }}</div></div></div>
+    <div class="tj" data-a style="--d:3"><h3>{{ ico('warn') }}Top {{ noc_top | length }} de alertas<small>host · alerta</small></h3>{% if noc_top %}{{ hb(noc_top, 'nombre', '64%', max=10, gap='12px', llena='llena') }}{% else %}<p>Sin eventos en el periodo.</p>{% endif %}</div>
+  </div></div>
+</section>
+{% endif %}
+
 {% if num.estado %}
 <section class="slide" data-title="Estado del servicio" data-sec="{{ num.estado }}" data-notes="{{ t.fuentes }}">
   {{ cab('Estado del servicio', 'Fuentes y capacidad', [('Fuentes integradas', n(total_fuentes))] if total_fuentes else []) }}
@@ -156,6 +167,14 @@
 </section>
 {% endif %}
 
+{% if fuentes_noc %}
+<section class="slide" data-title="Fuentes NOC" data-notes="{{ t.fuentes_noc }}">
+  {{ cab('Estado del servicio', 'Fuentes NOC', [('Fuentes NOC', n(fuentes_noc.total))]) }}
+  <div class="cuerpo"><div class="g dos"><div class="tj" data-a style="--d:2"><h3>{{ ico('server') }}Por plataforma</h3>{% if fuentes_noc.por_tipo %}{{ hb(fuentes_noc.por_tipo, 'tipo', '34%', 'e', gap='20px') }}{% endif %}</div>
+    <div class="filas" style="grid-template-rows:auto 1fr">{% if fuentes_noc.por_estado %}<div class="tj" data-a style="--d:3"><h3>{{ ico('bolt') }}Estado del agente</h3>{{ hb(fuentes_noc.por_estado, 'estado', '40%', max=5) }}</div>{% endif %}<div class="tj gris" data-a style="--d:4"><h3>{{ ico('chat') }}Análisis</h3><div class="story" data-fit>{{ parrafos(t.fuentes_noc) }}</div></div></div></div></div>
+</section>
+{% endif %}
+
 {% if mapa.entrantes or mapa.salientes %}{% for modo in modos_mapa %}
 <section class="slide" data-title="Mapa de tráfico permitido{% if pdf %} · {{ modo }}{% endif %}" data-sec="{{ num.interes }}" data-notes="{{ t.paises_entrantes }}&#10;&#10;{{ t.paises_salientes }}">
   {{ cab('Eventos de interés', 'Tráfico permitido' ~ (' (' ~ modo ~ ')' if pdf else ' con otros países'), []) }}
@@ -164,6 +183,14 @@
     {% if pdf %}<p style="font-size:18px;margin-top:14px">{{ t['paises_' ~ modo] }}</p>{% endif %}</div>
 </section>
 {% endfor %}{% endif %}
+
+{% if vpn %}
+<section class="slide" data-title="Inicios de sesión VPN"{% if not (mapa.entrantes or mapa.salientes) %} data-sec="{{ num.interes }}"{% endif %} data-notes="{{ t.vpn }}">
+  {{ cab('Eventos de interés', 'VPN fuera de Colombia', [('Inicios de sesión', n(vpn.total)), ('Usuarios', n(vpn.usuarios))]) }}
+  <div class="cuerpo"><div class="g dos"><div class="filas" style="grid-template-rows:auto 1fr"><div class="tj" data-a style="--d:2"><h3>{{ ico('globe') }}Por país</h3>{% if vpn.paises %}{{ hb(vpn.paises, 'pais', '40%', 'e', max=6) }}{% else %}<p>Sin inicios desde fuera de Colombia.</p>{% endif %}</div><div class="tj gris" data-a style="--d:3"><h3>{{ ico('chat') }}Análisis</h3><div class="story" data-fit>{{ parrafos(t.vpn) }}</div></div></div>
+    <div class="tj" data-a style="--d:3"><h3>{{ ico('target') }}Usuarios<small>top {{ vpn.por_usuario[:12] | length }}</small></h3><table class="tbl"><thead><tr><th>Usuario</th><th>País</th><th class="n">Inicios</th></tr></thead><tbody>{% for x in vpn.por_usuario[:12] %}<tr><td class="s">{{ x.usuario }}</td><td>{{ x.pais }}</td><td class="n">{{ n(x.total) }}</td></tr>{% endfor %}</tbody></table></div></div></div>
+</section>
+{% endif %}
 
 {% if puertos_ent or puertos_sal %}
 <section class="slide" data-title="Puertos no comunes" data-notes="{{ t.puertos }}">
@@ -179,6 +206,14 @@
     <div class="filas" style="grid-template-rows:{{ 'auto 1fr' if ips_permitidos else '1fr' }}">{% if ips_permitidos %}<div class="tj" data-a style="--d:3"><h3>{{ ico('warn') }}Detectados sin bloqueo<small>revisar la política</small></h3>{{ hb(ips_permitidos, 'ataque', '60%', max=6, gap='14px') }}</div>{% endif %}<div class="tj gris" data-a style="--d:4"><h3>{{ ico('chat') }}Análisis</h3><div class="story" data-fit>{{ parrafos(t.ips) }}</div></div></div></div></div>
 </section>
 {% endif %}
+
+{% if portales %}{% for grupo in portales.portales | batch(14) %}
+<section class="slide" data-title="Disponibilidad de portales web{% if not loop.first %} ({{ loop.index }}){% endif %}" data-notes="{{ t.portales }}">
+  {{ cab('Eventos de interés', 'Disponibilidad de portales web', [('Promedio', ('%.2f' % portales.promedio) | replace('.', ',') ~ ' %'), ('Portales', n(portales.portales | length))]) }}
+  <div class="cuerpo"><div class="g" style="grid-template-columns:1.6fr 1fr"><div class="tj" data-a style="--d:2"><h3>{{ ico('globe') }}Disponibilidad en el periodo<small>verde: disponible · rojo: con problema</small></h3><div class="hb llena" style="--et:44%;--gap:10px">{% for x in grupo %}<div data-tip="{{ x.nombre }}{% if x.caidas %}&#10;{{ x.caidas }} caídas · {{ x.tiempo_caido }} sin servicio{% endif %}"><span class="t">{{ x.nombre }}</span><u><span style="--w:100%"><i style="--k:var(--ok);flex:{{ x.disponibilidad }} 0 0"></i>{% if x.problemas %}<i style="--k:var(--red);flex:{{ [x.problemas, 0.4] | max }} 0 0"></i>{% endif %}</span></u><b>{{ ('%.2f' % x.disponibilidad) | replace('.', ',') }} %</b></div>{% endfor %}</div></div>
+    <div class="tj gris" data-a style="--d:3"><h3>{{ ico('chat') }}Análisis</h3><div class="story" data-fit>{{ parrafos(t.portales) }}</div>{% if loop.first and portales.indisponibilidad %}<div class="lista-v" style="margin-top:20px"><h4>Últimas indisponibilidades</h4>{% for x in portales.indisponibilidad[:5] %}<div>{{ x.problema | truncate(60, True, '…') }}<b>{{ x.duracion }}</b></div>{% endfor %}</div>{% endif %}</div></div></div>
+</section>
+{% endfor %}{% endif %}
 
 {% for grupo in boletines | batch(2) %}
 <section class="slide" data-title="Boletines de inteligencia" data-sec="{{ num.boletines }}">
