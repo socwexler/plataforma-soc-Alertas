@@ -106,6 +106,78 @@ function ModalLogo({ cliente, onCerrar, onCambio }) {
   );
 }
 
+// Portales de Zabbix que van en el informe del cliente y con qué nombre (N2, N3, Líder, Admin)
+function ModalZabbix({ cliente, onCerrar, onGuardado }) {
+  const [d, setD] = useState(null);
+  const [todos, setTodos] = useState(true);
+  const [filas, setFilas] = useState([]);
+  const [q, setQ] = useState("");
+  const [error, setError] = useState(null);
+  const [ocupado, setOcupado] = useState(false);
+  useEffect(() => {
+    api(`/clientes/${cliente.id}/zabbix`).then((r) => { setD(r); setTodos(r.todos); setFilas(r.portales); }).catch(setError);
+  }, [cliente.id]);
+  const texto = q.trim().toLowerCase();
+  const visibles = filas.filter((p) => !texto || `${p.sugerido} ${p.nombre} ${p.disparador} ${p.host}`.toLowerCase().includes(texto));
+  const cambiar = (id, k, v) => setFilas((f) => f.map((p) => (p.id === id ? { ...p, [k]: v } : p)));
+  const marcar = (v) => { const ids = new Set(visibles.map((p) => p.id)); setFilas((f) => f.map((p) => (ids.has(p.id) ? { ...p, elegido: v } : p))); };
+  const elegidos = filas.filter((p) => p.elegido).length;
+  const guardar = async () => {
+    setError(null); setOcupado(true);
+    try {
+      await api(`/clientes/${cliente.id}/zabbix/portales`, { metodo: "PUT", datos: {
+        portales: todos ? null : filas.filter((p) => p.elegido).map((p) => ({ id: p.id, disparador: p.disparador, nombre: p.nombre || null })) } });
+      onGuardado();
+    } catch (e) { setError(e); }
+    setOcupado(false);
+  };
+  return (
+    <Modal titulo={`Zabbix de ${cliente.codigo} - ${cliente.nombre}`} onCerrar={onCerrar} pie={<>
+      <button className="btn" onClick={onCerrar}>Cancelar</button>
+      <button className="btn primario" disabled={!d || ocupado || (!todos && !elegidos)} onClick={guardar}>{ocupado ? "Guardando…" : "Guardar"}</button>
+    </>}>
+      <MsgError e={error} />
+      {!d ? <p className="tenue">{error ? "" : "Consultando Zabbix…"}</p> : <>
+        <p style={{ marginTop: 0 }}>Grupo de hosts: <b>{d.grupo || "sin grupo"}</b>. Portales web que Zabbix monitorea en el grupo: <b>{filas.filter((p) => p.en_zabbix).length}</b>.
+          {" "}<span className="tenue">Se elige qué portales salen en el informe (disponibilidad, anexo y presentación) y con qué nombre; no cambia nada en Zabbix.</span></p>
+        {d.error && <div className="alerta error">{d.error}{filas.length ? ". Se muestra la elección guardada." : ""}</div>}
+        <div className="acciones" style={{ flexDirection: "column", alignItems: "flex-start", gap: 6 }}>
+          <label className="check"><input type="radio" name="zbx-modo" checked={todos} onChange={() => setTodos(true)} /> <b>Todos los portales del grupo</b>
+            <span className="tenue">&nbsp;(también los que se agreguen después en Zabbix)</span></label>
+          <label className="check"><input type="radio" name="zbx-modo" checked={!todos} onChange={() => setTodos(false)} /> <b>Solo los elegidos</b>
+            <span className="tenue">&nbsp;({elegidos} de {filas.length})</span></label>
+        </div>
+        {!todos && <>
+          <div className="filtros" style={{ marginTop: 12 }}>
+            <Campo etiqueta="Buscar" className="busqueda"><input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Nombre, «externo», «interno», host…" /></Campo>
+            <div className="acciones" style={{ alignSelf: "flex-end" }}>
+              <button className="btn chico" onClick={() => marcar(true)}>Marcar {texto ? "los visibles" : "todos"}</button>
+              <button className="btn chico" onClick={() => marcar(false)}>Desmarcar {texto ? "los visibles" : "todos"}</button>
+            </div>
+          </div>
+          <div className="tabla-scroll" style={{ maxHeight: "50vh", marginTop: 8 }}>
+            <table className="tabla">
+              <thead><tr><th></th><th>Portal en Zabbix</th><th>Nombre en el informe</th></tr></thead>
+              <tbody>
+                {visibles.map((p) => (
+                  <tr key={p.id} className={p.elegido ? "" : "inactiva"}>
+                    <td><input type="checkbox" checked={p.elegido} onChange={(e) => cambiar(p.id, "elegido", e.target.checked)} aria-label={`Incluir ${p.sugerido}`} /></td>
+                    <td><b>{p.sugerido}</b>{!p.en_zabbix && <span className="badge etq" style={{ marginLeft: 6 }}>no está en Zabbix</span>}
+                      <div className="tenue" style={{ fontSize: 12 }}>{p.disparador}{p.host && ` · ${p.host}`}</div></td>
+                    <td><input value={p.nombre} maxLength={150} placeholder={p.sugerido} disabled={!p.elegido} onChange={(e) => cambiar(p.id, "nombre", e.target.value)} /></td>
+                  </tr>
+                ))}
+                {!visibles.length && <tr><td colSpan={3} className="tenue">{filas.length ? "Ningún portal coincide con la búsqueda." : "No hay portales para elegir."}</td></tr>}
+              </tbody>
+            </table>
+          </div>
+        </>}
+        <p className="tenue" style={{ margin: "10px 0 0" }}>Se aplica la próxima vez que se use «Traer de Zabbix» en un informe; los informes finales no cambian.</p>
+      </>}
+    </Modal>
+  );
+}
+
 export default function Clientes() {
   const { puede } = useAuth();
   // admin (Líder, Admin): todo. edita (N2, N3): datos, correos, logo y contrato. CISO: solo consulta el contrato
@@ -116,6 +188,7 @@ export default function Clientes() {
   const [error, setError] = useState(null);
   const [correos, setCorreos] = useState(null);
   const [logo, setLogo] = useState(null);
+  const [zbx, setZbx] = useState(null);
   const [version, setVersion] = useState(0);
   const [confirmar, setConfirmar] = useState(null);  // { tipo, c }
   const ejecutar = async () => {
@@ -159,7 +232,7 @@ export default function Clientes() {
         <div className="tabla-scroll">
         <table className="tabla">
           <thead><tr><th>Logo</th><th>Código</th><th>Nombre</th><th>Servicios</th>{verContrato && <th>Contrato</th>}<th>Periodo del informe</th><th className="num">EPS contratados</th>
-            {edita && <><th className="num">Entidad GLPI</th><th>Correos</th></>}<th>Estado</th>{edita && <th>Acciones</th>}</tr></thead>
+            {edita && <><th className="num">Entidad GLPI</th><th>Correos</th><th>Zabbix</th></>}<th>Estado</th>{edita && <th>Acciones</th>}</tr></thead>
           <tbody>
             {lista.map((c) => (
               <tr key={c.id} className={c.activo ? "" : "inactiva"}>
@@ -177,6 +250,9 @@ export default function Clientes() {
                 <td className="num">{c.glpi_entidad_id ?? <span className="tenue">sin asignar</span>}</td>
                 <td><button className="btn chico" onClick={(e) => { e.stopPropagation(); setCorreos(c); }}>
                   {c.total_correos ? `${c.total_correos} destinatario${c.total_correos > 1 ? "s" : ""}` : "Configurar"}</button></td>
+                <td>{c.zabbix_grupo ? <button className="btn chico" title={`Grupo «${c.zabbix_grupo}»: elegir los portales que van en el informe`} onClick={() => setZbx(c)}>
+                  {c.zabbix_portales_elegidos == null ? "Todos los portales" : `${c.zabbix_portales_elegidos} portal${c.zabbix_portales_elegidos === 1 ? "" : "es"}`}</button>
+                  : <span className="tenue">—</span>}</td>
                 </>}
                 <td>{c.activo ? "Habilitado" : <span className="badge etq">Deshabilitado</span>}</td>
                 {edita && <td><AccionesFila activo={c.activo} uso={c.uso}
@@ -200,6 +276,7 @@ export default function Clientes() {
       )}
       {contrato && <ModalContrato cliente={contrato} editable={edita} onCerrar={() => setContrato(null)} onCambio={cargar} />}
       {logo && <ModalLogo cliente={logo} onCerrar={() => setLogo(null)} onCambio={() => { cargar(); setVersion((v) => v + 1); }} />}
+      {zbx && <ModalZabbix cliente={zbx} onCerrar={() => setZbx(null)} onGuardado={() => { setZbx(null); cargar(); }} />}
       {correos && <ModalCorreos cliente={correos} onCerrar={() => setCorreos(null)} onGuardado={() => { setCorreos(null); cargar(); }} />}
       {editar && (
         <Modal titulo={editar.id ? `Editar ${editar.codigo}` : "Nuevo cliente"} onCerrar={() => setEditar(null)} pie={<>
@@ -218,7 +295,7 @@ export default function Clientes() {
             <Campo etiqueta="Fuentes por licencia"><input type="number" value={editar.fuentes_licencia} onChange={set("fuentes_licencia")} /></Campo>
             <Campo etiqueta="ID de entidad en GLPI"><input type="number" value={editar.glpi_entidad_id} onChange={set("glpi_entidad_id")} disabled={!admin} /></Campo>
             <Campo etiqueta="Carpeta en SharePoint" ayuda="vacío = el código"><input value={editar.sharepoint_carpeta || ""} onChange={set("sharepoint_carpeta")} maxLength={80} placeholder={editar.codigo || "código"} disabled={!admin} /></Campo>
-            <Campo etiqueta="Grupo de hosts en Zabbix" ayuda="vacío = sin Zabbix (datos NOC del informe)"><input value={editar.zabbix_grupo || ""} onChange={set("zabbix_grupo")} maxLength={200} disabled={!admin} /></Campo>
+            <Campo etiqueta="Grupo de hosts en Zabbix" ayuda="vacío = sin Zabbix; los portales se eligen en la columna Zabbix"><input value={editar.zabbix_grupo || ""} onChange={set("zabbix_grupo")} maxLength={200} disabled={!admin} /></Campo>
           </div>
           {!admin && <p className="tenue" style={{ margin: "10px 0 0" }}>El código, el estado, la entidad de GLPI, la carpeta de SharePoint y el grupo de Zabbix los cambia el Líder SOC o el Administrador.</p>}
         </Modal>

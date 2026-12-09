@@ -84,6 +84,27 @@ class ClienteOut(ClienteIn, ORM):
     logo_claro: bool | None = None
     uso: str | None = None
     contrato: dict | None = None      # resumen; solo para quien tiene contratos.ver
+    zabbix_portales_elegidos: int | None = None   # None = todos los portales del grupo
+
+
+class PortalZabbixIn(BaseModel):
+    id: str = Field(pattern=r"^\d{1,20}$")                    # triggerid
+    disparador: str = Field(min_length=1, max_length=500)     # por si el disparador se vuelve a crear con otro id
+    nombre: str | None = Field(default=None, max_length=150)  # como sale en el informe; vacío = el que sale del disparador
+
+    @field_validator("disparador", "nombre", mode="before")
+    @classmethod
+    def _texto(cls, v):
+        if not isinstance(v, str):
+            return v
+        v = " ".join(v.split())
+        if any(ord(c) < 32 for c in v):
+            raise ValueError("Texto no válido")
+        return v or None
+
+
+class PortalesZabbixIn(BaseModel):
+    portales: list[PortalZabbixIn] | None = Field(default=None, max_length=2000)   # None = todos los del grupo
 
 
 _CORREO = re.compile(r"^[a-z0-9][a-z0-9._%+'-]*@(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}$")

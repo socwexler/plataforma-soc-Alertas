@@ -432,7 +432,7 @@ def sharepoint_traer(iid: int, datos: TraerSP, db: Session = Depends(get_db), yo
 @router.post("/{iid}/zabbix")
 def zabbix_traer(iid: int, db: Session = Depends(get_db), yo: Usuario = Depends(requiere("informes.editar"))):
     """Trae de Zabbix los eventos NOC de los tres periodos, la disponibilidad de los portales web y los agentes del grupo
-    del cliente. Reemplaza lo traído antes; queda congelado con el informe final."""
+    del cliente (eventos y agentes solo si tiene servicio NOC). Reemplaza lo traído antes; queda congelado con el final."""
     inf = _obtener(db, iid)
     _editable(inf)
     cl = inf.cliente
@@ -440,7 +440,7 @@ def zabbix_traer(iid: int, db: Session = Depends(get_db), yo: Usuario = Depends(
         raise HTTPException(400, f"El cliente {cl.codigo} no tiene grupo de Zabbix (menú Clientes)")
     periodos = [(i, f, etiqueta_corta(i, f)) for i, f in ultimos(inf.periodo_inicio, cl.dia_corte, 3)]
     try:
-        datos = zabbix.traer(cl.zabbix_grupo, periodos)
+        datos = zabbix.traer(cl.zabbix_grupo, periodos, noc=cl.servicio_noc, portales_elegidos=cl.zabbix_portales)
     except zabbix.ErrorZabbix as e:
         raise HTTPException(400 if "no está configurada" in str(e) else 502, str(e))
     anexos = dict(inf.anexos or {})

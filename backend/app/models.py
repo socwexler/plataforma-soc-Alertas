@@ -58,6 +58,9 @@ class Cliente(Base):
     sharepoint_carpeta: Mapped[str | None] = mapped_column(String(80))
     # Grupo de hosts del cliente en Zabbix (datos NOC del informe: zabbix.py); vacío = sin Zabbix
     zabbix_grupo: Mapped[str | None] = mapped_column(String(200))
+    # Portales web del grupo que van en el informe: [{"id": triggerid, "disparador": texto, "nombre": como sale}];
+    # NULL = todos (también los que se agreguen después en Zabbix)
+    zabbix_portales: Mapped[list | None] = mapped_column(JSONB(none_as_null=True))   # None = NULL de SQL, no «null» de JSON
     # Destinatarios del correo de alerta. Solo se aceptan direcciones de los dominios del cliente (o propios).
     correos_para: Mapped[list] = mapped_column(JSONB, default=list, server_default="[]")
     correos_cc: Mapped[list] = mapped_column(JSONB, default=list, server_default="[]")
@@ -86,6 +89,10 @@ class Cliente(Base):
     @property
     def total_correos(self) -> int:
         return len(self.correos_para or [])
+
+    @property
+    def zabbix_portales_elegidos(self) -> int | None:
+        return None if self.zabbix_portales is None else len(self.zabbix_portales)
 
     @property
     def etiqueta(self) -> str:

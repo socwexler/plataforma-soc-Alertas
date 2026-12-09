@@ -89,6 +89,7 @@ class Settings(BaseSettings):
     zabbix_token: str | None = None
     zabbix_verificar_ssl: bool = True
     zabbix_portales_texto: str = "Indisponibilidad del servicio web"   # texto de los disparadores de los portales
+    zabbix_eventos: str = "notificaciones"         # qué cuenta como evento NOC: notificaciones enviadas | problemas
 
     # SharePoint: anexos del informe (se leen y se envían; nunca se borra). no | carpeta (sincronizada y montada en /sharepoint) | graph
     sharepoint_modo: str = "no"

@@ -47,6 +47,7 @@ const z = an.noc_zabbix;
 ver("tres periodos: 2, 4 y 7 eventos (el de las 23:30 del 31 cuenta en octubre)", z.periodos.map(p => p.total).join() === "2,4,7", z.periodos);
 ver("por criticidad", ["Crítica", "Alta", "Media", "Baja"].map(c => z.periodos[2].criticidad[c]).join() === "1,4,2,0", z.periodos[2]);
 ver("top: host y alerta", z.top[0].host === "srv-linux-1" && z.top[0].total === 3 && /reinició/.test(z.top[0].alerta) && z.top[0].criticidad === "Alta" && z.alertas_distintas === 4, z.top);
+ver("cuenta las notificaciones (una por evento) y no el problema sin notificar", z.criterio === "notificaciones" && !z.eventos.some(e => /CPU/.test(e.alerta)), z.eventos.map(e => e.alerta));
 ver("lista del periodo con recuperación", z.eventos.length === 7 && z.eventos.filter(e => e.estado === "EN PROBLEMA").length === 1 && z.eventos[0].fecha === "2026-10-03 08:00:00", z.eventos.slice(0, 2));
 const pwb = an.portales_web;
 ver("portales: tres disparadores, del menos disponible al más", pwb.portales.map(x => `${x.nombre}=${x.disponibilidad}`).join("|") === "Portal Clientes (externo)=99.6|Intranet (externo)=99.73|Portal Clientes (interno)=100", pwb.portales);
@@ -55,10 +56,22 @@ ver("detalle de indisponibilidad", pwb.indisponibilidad.length === 2 && pwb.indi
 const ag = an.agentes_noc;
 ver("agentes", ag.total === 4 && ag.activos === 2 && ag.lista[0].estado !== "Activo", ag);
 ver("plataformas", JSON.stringify(Object.fromEntries(ag.lista.map(x => [x.host, x.tipo]))) === JSON.stringify({ "Portales WEB Prueba": "Portales", "srv-win-1": "Windows", "fw-1": "Fortinet", "srv-linux-1": "Linux" }), ag.lista);
+ver("estado por el último dato del agente", ag.lista.find(x => x.host === "srv-linux-1").estado === "Activo" && ag.lista.find(x => x.host === "srv-linux-1").horas < 1
+  && /Sin datos desde hace 7\d h; Get value/.test(ag.lista.find(x => x.host === "srv-win-1").detalle) && ag.lista.find(x => x.host === "fw-1").estado === "Activo", ag.lista);
 ver("sin agente y sin datos", ag.lista.find(x => x.host === "srv-win-1").estado === "Sin datos del agente" && /cannot connect/.test(ag.lista.find(x => x.host === "srv-win-1").detalle)
   && ag.lista.find(x => x.host === "Portales WEB Prueba").estado === "Sin agente", ag.lista);
 ver("resúmenes en el editor", /7 eventos/.test(r.informe.anexos_resumen.noc_zabbix) && /3 portales/.test(r.informe.anexos_resumen.portales_web) && /4 hosts, 2/.test(r.informe.anexos_resumen.agentes_noc), r.informe.anexos_resumen);
 ver("en el historial y la auditoría", r.informe.archivos.at(-1).origen === "Zabbix" && sql(`select count(*) from auditoria where accion='traer' and objeto like 'datos de Zabbix del informe ZBX%'`) === "1");
+
+// con «todos los problemas» cuenta también el que no se notificó
+await put({ zabbix_eventos: "problemas" });
+[s, r] = await j(T.N2, `/informes/${I}/zabbix`, "POST");
+let z2 = JSON.parse(sql(`select anexos->'noc_zabbix' from informes where id=${I}`));
+ver("todos los problemas: 8 en octubre", s === 200 && z2.criterio === "problemas" && z2.periodos[2].total === 8, z2.periodos);
+await put({ zabbix_eventos: "notificaciones" });
+[s, r] = await j(T.N2, `/informes/${I}/zabbix`, "POST");
+z2 = JSON.parse(sql(`select anexos->'noc_zabbix' from informes where id=${I}`));
+ver("de vuelta a notificaciones: 7", z2.periodos[2].total === 7, z2.periodos);
 
 // ---------- textos y salidas
 [s, r] = await j(T.N2, `/informes/${I}/textos/regenerar`, "POST", { claves: ["noc_zabbix", "portales", "fuentes_noc", "recomendaciones"] });
@@ -139,10 +152,63 @@ sim("/_zabbix_version/5.0.40");
 [s, r] = await j(T.N2, `/informes/${I}/zabbix`, "POST");
 ver("Zabbix 5.0: disponibilidad del agente en el host", s === 200 && JSON.parse(sql(`select anexos->'agentes_noc'->>'activos' from informes where id=${I}`)) === 2, r);
 sim("/_zabbix_version/7.0.5");
+// cliente solo SOC (p. ej. un grupo con solo los portales): trae la disponibilidad, no eventos NOC ni agentes
+await j(A, `/clientes/${cl.id}`, "PUT", { codigo: cl.codigo, nombre: "Cliente Zabbix S.A.", servicio_noc: false, dia_corte: 1, zabbix_grupo: "Grupo Prueba NOC" });
+[s, r] = await j(T.N2, `/informes/${I}/zabbix`, "POST");
+ver("sin servicio NOC: solo portales", s === 200 && r.resumen.length === 1 && r.informe.anexos_resumen.portales_web && !r.informe.anexos_resumen.noc_zabbix && !r.informe.anexos_resumen.agentes_noc, r.resumen);
+pz = JSON.parse(sim("/_ver")).peticiones.filter(x => x.ruta === "/zabbix/api_jsonrpc.php").slice(-5).map(x => JSON.parse(x.cuerpo).method);
+ver("sin servicio NOC no consulta hosts", !pz.includes("host.get"), pz);
+
+// ---------- portales elegidos por cliente (menú Clientes, N2 o superior)
+const D501 = 'MONITOREO EXTERNO - Indisponibilidad del servicio web - "Portal Clientes"', D502 = D501.replace("EXTERNO", "INTERNO");
+const D503 = 'MONITOREO EXTERNO - Indisponibilidad del servicio web - "Intranet"';
+for (const x of ["N1", "CISO"]) ver(`${x} no ve los portales del cliente`, (await j(T[x], `/clientes/${cl.id}/zabbix`))[0] === 403);
+[s, r] = await j(T.N2, `/clientes/${cl.id}/zabbix`);
+ver("portales del grupo: todos elegidos por defecto", s === 200 && r.todos && r.grupo === "Grupo Prueba NOC" && !r.error
+  && r.portales.map(p => `${p.id}:${p.sugerido}:${p.elegido}`).join("|") === "503:Intranet (externo):true|501:Portal Clientes (externo):true|502:Portal Clientes (interno):true"
+  && r.portales.every(p => p.en_zabbix && p.host === "Portales WEB Prueba"), r);
+const ppz = (portales, t = T.N2) => j(t, `/clientes/${cl.id}/zabbix/portales`, "PUT", { portales });
+ver("lista vacía: se rechaza", (await ppz([]))[0] === 400);
+ver("id no válido: se rechaza", (await ppz([{ id: "1 OR 1", disparador: D501 }]))[0] === 422);
+ver("sin disparador: se rechaza", (await ppz([{ id: "501", disparador: "   " }]))[0] === 422);
+[s, r] = await ppz([{ id: "501", disparador: D501, nombre: "  Portal   de clientes " }, { id: "503", disparador: D503, nombre: "" }, { id: "501", disparador: D501 }]);
+ver("N2 elige dos portales (sin repetir)", s === 200 && r.zabbix_portales_elegidos === 2, r);
+ver("elección guardada con el nombre limpio", sql(`select zabbix_portales::text from clientes where id=${cl.id}`).includes('"nombre": "Portal de clientes"'), sql(`select zabbix_portales::text from clientes where id=${cl.id}`));
+ver("queda en la auditoría", /portales de Zabbix: todos los del grupo → 2 elegidos/.test(sql(`select detalle from auditoria where objeto like '%ZBX%' order by id desc limit 1`)));
+[s, r] = await j(T.N2, `/clientes/${cl.id}/zabbix`);
+ver("la pantalla muestra la elección", !r.todos && r.portales.filter(p => p.elegido).map(p => p.id).sort().join() === "501,503"
+  && r.portales.find(p => p.id === "501").nombre === "Portal de clientes" && r.portales.find(p => p.id === "503").nombre === "", r.portales);
+ver("la lista de clientes dice cuántos", (await j(T.N2, "/clientes"))[1].find(c => c.id === cl.id).zabbix_portales_elegidos === 2);
+[s, r] = await j(T.N2, `/informes/${I}/zabbix`, "POST");
+let pw2 = JSON.parse(sql(`select anexos->'portales_web' from informes where id=${I}`));
+ver("traer: solo los elegidos, con su nombre", s === 200 && pw2.portales.map(x => `${x.nombre}=${x.disponibilidad}`).join("|") === "Portal de clientes=99.6|Intranet (externo)=99.73"
+  && pw2.filtro === true && pw2.en_zabbix === 3 && Math.abs(pw2.promedio - 99.665) < 0.006, pw2);
+ver("el resumen dice que son elegidos", /2 portales \(elegidos de 3 en Zabbix\)/.test(r.informe.anexos_resumen.portales_web), r.informe.anexos_resumen);
+pz = JSON.parse(sim("/_ver")).peticiones.filter(x => x.ruta === "/zabbix/api_jsonrpc.php").map(x => JSON.parse(x.cuerpo)).filter(x => x.method === "event.get" && x.params.objectids).at(-1);
+ver("solo pide los eventos de los elegidos", pz && pz.params.objectids.sort().join() === "501,503", pz);
+// disparador vuelto a crear en Zabbix (otro id, mismo texto) y uno que ya no existe
+[s, r] = await ppz([{ id: "9999", disparador: D502, nombre: "Interno" }, { id: "8888", disparador: "MONITOREO EXTERNO - Indisponibilidad del servicio web - \"Borrado\"" }]);
+[s, r] = await j(T.N2, `/clientes/${cl.id}/zabbix`);
+ver("se reconoce por el texto; el que no está se muestra para quitarlo", r.portales.find(p => p.id === "502").elegido && r.portales.find(p => p.id === "502").nombre === "Interno"
+  && r.portales.find(p => p.id === "8888")?.en_zabbix === false && r.portales.find(p => p.id === "8888").sugerido === "Borrado (externo)" && !r.portales.find(p => p.id === "501").elegido, r.portales);
+[s, r] = await j(T.N2, `/informes/${I}/zabbix`, "POST");
+pw2 = JSON.parse(sql(`select anexos->'portales_web' from informes where id=${I}`));
+ver("traer: el vuelto a crear sale, el borrado no", s === 200 && pw2.portales.map(x => x.nombre).join() === "Interno", pw2.portales);
+[s, r] = await ppz(null);
+ver("volver a todos", s === 200 && r.zabbix_portales_elegidos === null && sql(`select zabbix_portales is null from clientes where id=${cl.id}`) === "t", r);
+ver("auditoría de vuelta a todos", /2 elegidos → todos los del grupo/.test(sql(`select detalle from auditoria where objeto like '%ZBX%' order by id desc limit 1`)));
+await ppz([{ id: "501", disparador: D501 }]);
+[s, r] = await j(T.N2, `/clientes/${cl.id}`, "PUT", { codigo: cl.codigo, nombre: "Cliente Zabbix S.A.", servicio_noc: false, dia_corte: 1 });
+ver("N2 edita el cliente: la elección se conserva", s === 200 && r.zabbix_portales_elegidos === 1, r);
 await j(A, `/clientes/${cl.id}`, "PUT", { codigo: cl.codigo, nombre: "Cliente Zabbix S.A.", servicio_noc: true, dia_corte: 1, zabbix_grupo: "No existe" });
 [s, r] = await j(T.N2, `/informes/${I}/zabbix`, "POST"); ver("grupo inexistente", s === 502 && /No existe el grupo/.test(r.detail), r);
+ver("otro grupo: la elección de portales se borra", sql(`select zabbix_portales is null from clientes where id=${cl.id}`) === "t"
+  && /portales de Zabbix: 1 elegidos → todos los del grupo/.test(sql(`select detalle from auditoria where objeto like '%ZBX%' order by id desc limit 1`)));
+[s, r] = await j(T.N2, `/clientes/${cl.id}/zabbix`);
+ver("pantalla con Zabbix sin el grupo: muestra el error", s === 200 && /No existe el grupo/.test(r.error) && r.portales.length === 0, r);
 await j(A, `/clientes/${cl.id}`, "PUT", { codigo: cl.codigo, nombre: "Cliente Zabbix S.A.", servicio_noc: true, dia_corte: 1, zabbix_grupo: "" });
 [s, r] = await j(T.N2, `/informes/${I}/zabbix`, "POST"); ver("cliente sin grupo", s === 400 && /no tiene grupo/.test(r.detail), r);
+ver("sin grupo no se eligen portales", (await ppz(null))[0] === 400);
 await j(A, `/informes/${I}/estado`, "POST", { estado: "FINAL" });
 ver("informe final: no se trae", (await j(T.N2, `/informes/${I}/zabbix`, "POST"))[0] === 409);
 await j(A, `/informes/${I}/estado`, "POST", { estado: "BORRADOR" });

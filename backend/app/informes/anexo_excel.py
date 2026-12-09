@@ -148,8 +148,10 @@ def generar(informe, metricas: dict, periodo: str, originales: dict) -> bytes:
     ag = an.get("agentes_noc")
     if ag:
         lib.hoja("Dispositivos_NOC", "Fuentes integradas en la herramienta de monitoreo NOC (Zabbix)",
-                 [(None, ["Host", "Dirección IP", "Estado actual", "Novedad agente (SI/NO)", "Detalle novedad agente", "Plataforma"],
-                   [[x["host"], x["ip"], x["estado"], x["novedad"], x["detalle"], x["tipo"]] for x in ag["lista"]])], [34, 16, 20, 12, 40, 16])
+                 [(None, ["Host", "Dirección IP", "Estado actual", "Novedad agente (SI/NO)", "Detalle novedad agente", "Plataforma",
+                          "Fecha/Hora último dato", "Horas sin comunicación"],
+                   [[x["host"], x["ip"], x["estado"], x["novedad"], x["detalle"], x["tipo"], x.get("ultimo_dato"), x.get("horas")]
+                    for x in ag["lista"]])], [34, 16, 20, 12, 40, 16, 20, 12])
     elif an.get("fuentes_noc"):
         fn = an["fuentes_noc"]
         desde_original("fuentes_noc", "Dispositivos_NOC", "Fuentes integradas NOC",

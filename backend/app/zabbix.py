@@ -5,7 +5,8 @@ Cada cliente se asocia a un grupo de hosts de Zabbix (`Cliente.zabbix_grupo`). �
 - `noc_zabbix`: eventos de problema de los tres periodos (total y por criticidad), Top 10 del periodo por host y alerta,
   y la lista del periodo para el anexo. Para estos clientes, «Gestión de eventos de NOC» cuenta estos eventos.
 - `portales_web`: disponibilidad de cada portal en el periodo (disparadores cuyo nombre contiene `zabbix_portales_texto`)
-  y el detalle de cada indisponibilidad.
+  y el detalle de cada indisponibilidad. Solo los portales elegidos en el cliente (`Cliente.zabbix_portales`, con el
+  nombre que llevan en el informe); sin elección, todos los del grupo.
 - `agentes_noc`: hosts monitoreados del grupo con el estado del agente (fuentes NOC).
 Token de API: Zabbix 6.4 o superior lo recibe en la cabecera Authorization; las versiones anteriores, en el campo `auth`.
 """
@@ -24,6 +25,9 @@ NOMBRE_SEVERIDAD = {"5": "Disaster", "4": "High", "3": "Average", "2": "Warning"
 CRITS = ["Crítica", "Alta", "Media", "Baja"]
 MAX_EVENTOS = 20000      # por periodo
 MAX_LISTA = 5000         # eventos que se guardan para el anexo
+LOTE_IDS = 200           # el servidor web delante de Zabbix rechaza (400) pedidos con 1000 eventos
+METRICAS_AGENTE = ("agent.ping", "system.uptime", "system.cpu.util")
+HORAS_ACTIVO, HORAS_ADVERTENCIA = 1, 24      # último dato: hasta 1 h activo; hasta 24 h advertencia; más, sin datos
 ATRAS_PORTALES = 31      # días antes del periodo en que pudo empezar una caída que sigue abierta
 
 
@@ -120,11 +124,33 @@ class ClienteZabbix:
             p["objectids"] = triggers
         return self.llamar("event.get", p) or []
 
+    def notificados(self, desde: float, hasta: float, gid: str) -> list[dict]:
+        """Eventos de problema que generaron al menos una notificación en el rango (como «NOC-CLIENTE: host - PROBLEM: …»).
+        Cada evento cuenta una vez aunque se haya notificado a varios destinatarios."""
+        alertas = self.llamar("alert.get", {"output": ["eventid", "alerttype"], "groupids": [gid], "time_from": int(desde),
+                                             "time_till": int(hasta), "limit": 100000}) or []
+        # alerttype 0 = mensaje (1 = comando remoto)
+        ids = list(dict.fromkeys(a["eventid"] for a in alertas if a.get("eventid") and str(a.get("alerttype", "0")) == "0"))
+        eventos = []
+        for i in range(0, len(ids), LOTE_IDS):
+            eventos += self.llamar("event.get", {"output": ["eventid", "clock", "name", "severity", "r_eventid", "objectid", "value"],
+                                                "eventids": ids[i:i + LOTE_IDS], "selectHosts": ["host", "name"]}) or []
+        return sorted((e for e in eventos if str(e.get("value")) == "1"), key=lambda e: (int(e["clock"]), e["eventid"]))
+
+    def ultimos_datos(self, hostids: list[str]) -> dict[str, int]:
+        """Último dato recibido de cada host en las métricas del agente (como el anexo de dispositivos NOC)."""
+        salida = {}
+        for i in range(0, len(hostids), LOTE_IDS):
+            for it in self.llamar("item.get", {"output": ["hostid", "key_", "lastclock"], "hostids": hostids[i:i + LOTE_IDS],
+                                                "filter": {"key_": list(METRICAS_AGENTE)}}) or []:
+                salida[it["hostid"]] = max(salida.get(it["hostid"], 0), int(it.get("lastclock") or 0))
+        return salida
+
     def recuperaciones(self, ids: list[str]) -> dict[str, int]:
         ids = [x for x in dict.fromkeys(ids) if x and x != "0"]
         salida = {}
-        for i in range(0, len(ids), 1000):
-            for e in self.llamar("event.get", {"output": ["eventid", "clock"], "eventids": ids[i:i + 1000]}) or []:
+        for i in range(0, len(ids), LOTE_IDS):
+            for e in self.llamar("event.get", {"output": ["eventid", "clock"], "eventids": ids[i:i + LOTE_IDS]}) or []:
                 salida[e["eventid"]] = int(e["clock"])
         return salida
 
@@ -169,9 +195,20 @@ def _plataforma(h: dict) -> str:
     return "Desconocido"
 
 
-def _agente(h: dict, viejo: bool) -> tuple[str, str]:
-    """(estado, detalle) del agente: Activo, Sin datos del agente, Desconocido o Sin agente."""
+def _agente(h: dict, viejo: bool, ultimo: int | None = None, ahora: float | None = None) -> tuple[str, str]:
+    """(estado, detalle) del agente: Activo, Advertencia, Sin datos del agente o Sin agente.
+    Con métricas del agente, por la hora del último dato; si no, por la disponibilidad de la interfaz (p. ej. SNMP)."""
     ifs = h.get("interfaces") or []
+    if not ifs and not viejo:
+        return "Sin agente", "El host no tiene interfaces (p. ej. un portal web)"
+    error = (next((i.get("error") for i in ifs if i.get("error")), "") if not viejo else h.get("error")) or ""
+    if ultimo:
+        horas = ((ahora or datetime.now(timezone.utc).timestamp()) - ultimo) / 3600
+        if horas <= HORAS_ACTIVO:
+            return "Activo", "Agente reportando correctamente"
+        if horas <= HORAS_ADVERTENCIA:
+            return "Advertencia", f"Último dato hace {horas:.1f} h"
+        return "Sin datos del agente", f"Sin datos desde hace {horas:.0f} h" + (f"; {error}" if error else "")
     if viejo:
         disp, error = str(h.get("available", "0")), h.get("error") or ""
     else:
@@ -184,7 +221,7 @@ def _agente(h: dict, viejo: bool) -> tuple[str, str]:
         return "Activo", "Agente reportando correctamente"
     if disp == "2":
         return "Sin datos del agente", error or "El agente no responde"
-    return "Desconocido", "Zabbix no tiene el estado de la interfaz"
+    return "Sin datos del agente", "Zabbix no recibe datos del host"
 
 
 def _portal(descripcion: str) -> str:
@@ -194,8 +231,43 @@ def _portal(descripcion: str) -> str:
     return f"{nombre} ({lugar.group(1).lower()})" if lugar and m else nombre
 
 
-def traer(grupo_nombre: str, periodos: list[tuple[date, date, str]]) -> dict:
-    """Datos de Zabbix del grupo para los periodos [(inicio, fin, etiqueta corta)], el último es el del informe."""
+def _texto(t: dict) -> str:
+    return " ".join((t.get("description") or "").split())
+
+
+def _elegidos(trig: list[dict], portales: list[dict] | None) -> list[tuple[dict, str]]:
+    """Disparadores de portales que van en el informe, con el nombre que llevan. `portales` None = todos los del grupo.
+    Cada elegido se busca por su id y, si ya no existe (disparador vuelto a crear), por el texto del disparador."""
+    if portales is None:
+        return [(t, _portal(t.get("description") or "")) for t in trig]
+    por_id = {str(t["triggerid"]): t for t in trig}
+    por_texto = {_texto(t): t for t in trig}
+    salida, vistos = [], set()
+    for p in portales:
+        t = por_id.get(str(p.get("id"))) or por_texto.get(" ".join((p.get("disparador") or "").split()))
+        if t and t["triggerid"] not in vistos:
+            vistos.add(t["triggerid"])
+            salida.append((t, p.get("nombre") or _portal(t.get("description") or "")))
+    return salida
+
+
+def portales_del_grupo(grupo_nombre: str) -> list[dict]:
+    """Portales web que Zabbix monitorea en el grupo, para elegir cuáles van en el informe (menú Clientes)."""
+    texto = (settings.zabbix_portales_texto or "").strip()
+    if not texto:
+        raise ErrorZabbix("Falta el texto de los disparadores de portales (Configuración → Zabbix)")
+    with ClienteZabbix() as z:
+        trig = z.disparadores(z.grupo(grupo_nombre), texto)
+    return sorted(({"id": str(t["triggerid"]), "disparador": _texto(t), "host": _host(t), "sugerido": _portal(t.get("description") or "")}
+                   for t in trig), key=lambda x: (x["sugerido"].lower(), x["host"].lower()))
+
+
+def traer(grupo_nombre: str, periodos: list[tuple[date, date, str]], noc: bool = True,
+          portales_elegidos: list[dict] | None = None) -> dict:
+    """Datos de Zabbix del grupo para los periodos [(inicio, fin, etiqueta corta)], el último es el del informe.
+    Sin servicio NOC (`noc=False`) solo trae la disponibilidad de los portales web: p. ej. un cliente SOC cuyo grupo
+    solo tiene los portales, cuyos «eventos» son las mismas caídas. `portales_elegidos` (del cliente): solo esos portales
+    y con ese nombre; None = todos."""
     ini, fin, _ = periodos[-1]
     desde, hasta = _rango(ini, fin)
     with ClienteZabbix() as z:
@@ -204,8 +276,9 @@ def traer(grupo_nombre: str, periodos: list[tuple[date, date, str]]) -> dict:
 
         # ---- eventos NOC de los tres periodos
         resumen, actuales = [], []
-        for i, f, corta in periodos:
-            ev = z.eventos(*_rango(i, f), gid=gid)
+        por_notificacion = settings.zabbix_eventos != "problemas"
+        for i, f, corta in (periodos if noc else []):
+            ev = z.notificados(*_rango(i, f), gid) if por_notificacion else z.eventos(*_rango(i, f), gid=gid)
             crit = Counter(SEVERIDAD.get(str(e.get("severity")), "Baja") for e in ev)
             resumen.append({"corta": corta, "inicio": i.isoformat(), "fin": f.isoformat(), "total": len(ev),
                             "criticidad": {c: crit.get(c, 0) for c in CRITS}})
@@ -217,7 +290,8 @@ def traer(grupo_nombre: str, periodos: list[tuple[date, date, str]]) -> dict:
             por_alerta[k] += 1
             sev_alerta[k] = max(sev_alerta.get(k, "0"), str(e.get("severity", "0")))
         rec = z.recuperaciones([e.get("r_eventid") for e in actuales[:MAX_LISTA]])
-        noc = {"periodos": resumen, "total": len(actuales), "alertas_distintas": len(por_alerta),
+        eventos_noc = None if not noc else {"periodos": resumen, "total": len(actuales), "alertas_distintas": len(por_alerta),
+               "criterio": "notificaciones" if por_notificacion else "problemas",
                "top": [{"host": h, "alerta": a, "total": n, "criticidad": SEVERIDAD.get(sev_alerta[(h, a)], "Baja")}
                        for (h, a), n in por_alerta.most_common(10)],
                "eventos": [{"fecha": _fecha(int(e["clock"])), "host": _host(e), "alerta": " ".join((e.get("name") or "").split()),
@@ -230,8 +304,9 @@ def traer(grupo_nombre: str, periodos: list[tuple[date, date, str]]) -> dict:
         portales = None
         texto = (settings.zabbix_portales_texto or "").strip()
         trig = z.disparadores(gid, texto) if texto else []
-        if trig:
-            ev = z.eventos(desde - ATRAS_PORTALES * 86400, hasta, triggers=[t["triggerid"] for t in trig])
+        elegidos = _elegidos(trig, portales_elegidos)
+        if elegidos:
+            ev = z.eventos(desde - ATRAS_PORTALES * 86400, hasta, triggers=[t["triggerid"] for t, _ in elegidos])
             rec = z.recuperaciones([e.get("r_eventid") for e in ev])
             ahora = datetime.now(timezone.utc).timestamp()
             fin_real = min(hasta + 1, ahora)
@@ -250,32 +325,37 @@ def traer(grupo_nombre: str, periodos: list[tuple[date, date, str]]) -> dict:
                                 "estado": "RESOLVED" if rec.get(e.get("r_eventid")) else "PROBLEM", "host": _host(e),
                                 "problema": " ".join((e.get("name") or "").split()), "duracion": _duracion(fin_e - ini_e)})
             lista = []
-            for t in trig:
+            for t, nombre in elegidos:
                 seg = min(caido.get(t["triggerid"], 0), largo)
-                lista.append({"nombre": _portal(t.get("description") or ""), "host": _host(t),
-                              "disparador": " ".join((t.get("description") or "").split()),
+                lista.append({"nombre": nombre, "host": _host(t), "disparador": _texto(t),
                               "disponibilidad": round(100 - seg / largo * 100, 2), "problemas": round(seg / largo * 100, 2),
                               "caidas": caidas.get(t["triggerid"], 0), "tiempo_caido": _duracion(seg) if seg else ""})
             lista.sort(key=lambda x: (x["disponibilidad"], x["nombre"].lower()))
             detalle.sort(key=lambda x: x["inicio"] or "", reverse=True)
-            portales = {"portales": lista, "indisponibilidad": detalle[:2000],
+            portales = {"portales": lista, "indisponibilidad": detalle[:2000], "en_zabbix": len(trig),
+                        "filtro": portales_elegidos is not None,
                         "promedio": round(sum(x["disponibilidad"] for x in lista) / len(lista), 2)}
 
         # ---- agentes (fuentes NOC)
         agentes = []
-        for h in z.hosts(gid):
-            estado, det = _agente(h, viejo)
+        hosts = z.hosts(gid) if noc else []
+        ultimos = z.ultimos_datos([h["hostid"] for h in hosts]) if hosts else {}
+        ahora = datetime.now(timezone.utc).timestamp()
+        for h in hosts:
+            u = ultimos.get(h["hostid"]) or None
+            estado, det = _agente(h, viejo, u, ahora)
             ip = next((i.get("ip") or i.get("dns") for i in h.get("interfaces") or [] if i.get("ip") or i.get("dns")), None)
             agentes.append({"host": h.get("name") or h.get("host"), "ip": ip, "estado": estado,
-                            "novedad": "NO" if estado == "Activo" else "SI", "detalle": det, "tipo": _plataforma(h)})
+                            "novedad": "NO" if estado == "Activo" else "SI", "detalle": det, "tipo": _plataforma(h),
+                            "ultimo_dato": _fecha(u), "horas": round((ahora - u) / 3600, 3) if u else None})
         agentes.sort(key=lambda x: (x["estado"] == "Activo", (x["host"] or "").lower()))
         por_estado, por_tipo = Counter(a["estado"] for a in agentes), Counter(a["tipo"] for a in agentes)
         agentes_noc = {"total": len(agentes), "activos": por_estado.get("Activo", 0),
                        "por_estado": [{"estado": e, "total": n} for e, n in por_estado.most_common()],
                        "por_tipo": [{"tipo": t, "total": n} for t, n in por_tipo.most_common()],
-                       "lista": agentes[:3000]} if agentes else None
+                       "lista": agentes[:3000]} if any(a["estado"] != "Sin agente" for a in agentes) else None   # solo portales: sin fuentes NOC
 
-        return {"noc_zabbix": noc, "portales_web": portales, "agentes_noc": agentes_noc,
+        return {"noc_zabbix": eventos_noc, "portales_web": portales, "agentes_noc": agentes_noc,
                 "zabbix": {"grupo": grupo_nombre, "version": ".".join(map(str, z.version)),
                            "traido_en": datetime.now(_zona()).isoformat(timespec="minutes")}}
 

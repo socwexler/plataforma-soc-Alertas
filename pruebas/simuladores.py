@@ -94,6 +94,8 @@ _EV = [
     ("1005", _ts(2026, 10, 25, 9, 0), "102", "(C:): Espacio en disco agotado (uso > 99.9%)", "3", "602", _ts(2026, 10, 25, 9, 30)),
     ("1006", _ts(2026, 10, 31, 23, 30), "103", "Dispositivo no responde a ping", "5", "603", _ts(2026, 11, 1, 0, 5)),
     ("1007", _ts(2026, 10, 5, 10, 0), "104", 'MONITOREO EXTERNO - Indisponibilidad del servicio web - "Portal Clientes"', "4", "501", _ts(2026, 10, 5, 13, 0)),
+    # problema de octubre que no se notificó: cuenta solo con «todos los problemas»
+    ("1008", _ts(2026, 10, 15, 9, 0), "101", "Uso de CPU alto", "3", "504", _ts(2026, 10, 15, 9, 30)),
     # fuera de octubre: noviembre (no cuenta), septiembre (4) y agosto (2)
     ("1010", _ts(2026, 11, 1, 0, 10), "103", "Dispositivo no responde a ping", "5", "603", None),
     ("1011", _ts(2026, 9, 2, 10, 0), "102", "Uso elevado de memoria", "2", "605", _ts(2026, 9, 2, 10, 30)),
@@ -106,6 +108,15 @@ _EV = [
 ZBX_EVENTOS = [{"eventid": i, "clock": str(c), "name": a, "severity": s, "objectid": t, "r_eventid": f"r{i}" if r else "0",
                 "hosts": [_HOST[h]]} for i, c, h, a, s, t, r in _EV]
 ZBX_RECUP = {f"r{i}": r for i, _c, _h, _a, _s, _t, r in _EV if r}
+# notificaciones (alert.get): una por problema (dos destinatarios en el 1001) y las de recuperación; el 1008 no se notificó
+ZBX_ALERTAS = [{"alertid": f"a{i}", "eventid": i, "clock": str(c), "alerttype": "0"} for i, c, *_ in _EV if i != "1008"] + \
+              [{"alertid": "a1001b", "eventid": "1001", "clock": str(_EV[0][1]), "alerttype": "0"}] + \
+              [{"alertid": f"ar{i}", "eventid": f"r{i}", "clock": str(r), "alerttype": "0"} for i, _c, _h, _a, _s, _t, r in _EV if r]
+_ESTE_MOMENTO = datetime.now(timezone.utc).timestamp()
+# último dato de las métricas del agente: srv-linux-1 hace 10 min; srv-win-1 hace 3 días; fw-1 y el portal sin métricas
+ZBX_ITEMS = [{"hostid": "101", "key_": "agent.ping", "lastclock": str(int(_ESTE_MOMENTO - 600))},
+             {"hostid": "101", "key_": "system.uptime", "lastclock": str(int(_ESTE_MOMENTO - 900))},
+             {"hostid": "102", "key_": "agent.ping", "lastclock": str(int(_ESTE_MOMENTO - 3 * 86400))}]
 
 
 def zabbix(cuerpo: bytes, cab) -> tuple[int, dict]:
@@ -143,7 +154,12 @@ def zabbix(cuerpo: bytes, cab) -> tuple[int, dict]:
                    for t in ZBX_TRIGGERS if texto in t["description"].lower()] if p.get("groupids") == ["7"] else [])
     if m == "event.get":
         if p.get("eventids"):
-            return ok([{"eventid": e, "clock": str(ZBX_RECUP[e])} for e in p["eventids"] if e in ZBX_RECUP])
+            por_id = {e["eventid"]: {**e, "value": "1"} for e in ZBX_EVENTOS}
+            por_id.update({k: {"eventid": k, "clock": str(v), "value": "0", "name": "", "severity": "0", "r_eventid": "0", "objectid": "0", "hosts": []}
+                           for k, v in ZBX_RECUP.items()})
+            if len(p["eventids"]) > 500:
+                return 400, {}
+            return ok([por_id[e] for e in p["eventids"] if e in por_id])
         desde, hasta = int(p.get("time_from", 0)), int(p.get("time_till", 2 ** 40))
         evs = [e for e in ZBX_EVENTOS if desde <= int(e["clock"]) <= hasta]
         if p.get("objectids") is not None:
@@ -151,6 +167,14 @@ def zabbix(cuerpo: bytes, cab) -> tuple[int, dict]:
         elif p.get("groupids") != ["7"]:
             evs = []
         return ok(evs)
+    if m == "alert.get":
+        if p.get("groupids") != ["7"]:
+            return ok([])
+        desde, hasta = int(p.get("time_from", 0)), int(p.get("time_till", 2 ** 40))
+        return ok([a for a in ZBX_ALERTAS if desde <= int(a["clock"]) <= hasta])
+    if m == "item.get":
+        claves = set((p.get("filter") or {}).get("key_") or [])
+        return ok([x for x in ZBX_ITEMS if x["hostid"] in (p.get("hostids") or []) and (not claves or x["key_"] in claves)])
     return err("Method not found.", m)
 
 

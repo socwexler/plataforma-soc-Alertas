@@ -6,12 +6,13 @@ from fastapi import APIRouter, Depends, Form, HTTPException, Response, UploadFil
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from .. import adjuntos, correo, imagenes
+from .. import adjuntos, correo, imagenes, zabbix
 from ..auditoria import aplicar, eliminar, registrar
 from ..db import get_db
 from ..config import settings
 from ..models import Caso, Cliente, DocumentoContrato, Informe, Usuario
-from ..schemas import ClienteIn, ClienteOut, ContratoIn, ContratoOut, CorreosIn, DocumentoContratoOut, EstadoIn, TipoDocContrato
+from ..schemas import (ClienteIn, ClienteOut, ContratoIn, ContratoOut, CorreosIn, DocumentoContratoOut, EstadoIn, PortalesZabbixIn,
+                       TipoDocContrato)
 from ..security import requiere, tiene, usuario_actual
 
 router = APIRouter(prefix="/api/clientes", tags=["clientes"])
@@ -69,7 +70,12 @@ def editar(cid: int, datos: ClienteIn, db: Session = Depends(get_db), yo: Usuari
         datos = datos.model_copy(update={k: getattr(c, k) for k in _SOLO_ADMIN})
     if db.scalar(select(Cliente).where(func.lower(Cliente.codigo) == datos.codigo.lower(), Cliente.id != cid)):
         raise HTTPException(409, "Ya existe un cliente con ese código")
+    grupo_antes = c.zabbix_grupo
     cambios = aplicar(c, datos.model_dump(), {"activo": "activo", "dia_corte": "día de corte", "codigo": "código"})
+    if c.zabbix_grupo != grupo_antes and c.zabbix_portales is not None:
+        # los portales elegidos eran de otro grupo
+        cambios += f"; portales de Zabbix: {len(c.zabbix_portales)} elegidos → todos los del grupo"
+        c.zabbix_portales = None
     if cambios:
         registrar(db, yo, "editar", f"el cliente {c.etiqueta}", cambios)
     db.commit()
@@ -98,6 +104,70 @@ def borrar(cid: int, db: Session = Depends(get_db), yo: Usuario = Depends(requie
 
 
 # ------------------------------------------------------------------ logo
+# ---------------------------------------------------------------- portales de Zabbix que van en el informe
+def _texto_portales(v: list | None) -> str:
+    return "todos los del grupo" if v is None else f"{len(v)} elegidos"
+
+
+@router.get("/{cid}/zabbix")
+def ver_zabbix(cid: int, db: Session = Depends(get_db), _=Depends(requiere("clientes.editar"))):
+    """Portales del grupo en Zabbix y cuáles van en el informe. Si Zabbix no responde, se muestra lo guardado y el error."""
+    c = _cliente(db, cid)
+    elegidos = {str(p["id"]): p for p in c.zabbix_portales or []}
+    portales, error = [], None
+    if not c.zabbix_grupo:
+        error = "El cliente no tiene grupo de Zabbix: lo pone el Líder SOC o el Administrador al editar el cliente"
+    else:
+        try:
+            portales = zabbix.portales_del_grupo(c.zabbix_grupo)
+        except zabbix.ErrorZabbix as e:
+            error = str(e)
+    textos = {p["disparador"]: p for p in portales}
+    vistos = set()
+    for p in portales:
+        e = elegidos.get(p["id"]) or next((x for x in elegidos.values() if x.get("disparador") == p["disparador"]), None)
+        p["elegido"] = c.zabbix_portales is None or e is not None
+        p["nombre"] = (e or {}).get("nombre") or ""
+        p["en_zabbix"] = True
+        if e:
+            vistos.add(str(e["id"]))
+    # elegidos que hoy no aparecen en Zabbix (o Zabbix no respondió): se muestran para poder quitarlos
+    for i, e in elegidos.items():
+        if i not in vistos and e.get("disparador") not in textos:
+            portales.append({"id": i, "disparador": e.get("disparador") or "", "host": "", "sugerido": zabbix._portal(e.get("disparador") or ""),
+                             "elegido": True, "nombre": e.get("nombre") or "", "en_zabbix": False})
+    return {"grupo": c.zabbix_grupo, "todos": c.zabbix_portales is None, "portales": portales, "error": error}
+
+
+@router.put("/{cid}/zabbix/portales", response_model=ClienteOut)
+def guardar_portales(cid: int, datos: PortalesZabbixIn, db: Session = Depends(get_db), yo: Usuario = Depends(requiere("clientes.editar"))):
+    c = _cliente(db, cid)
+    if not c.zabbix_grupo:
+        raise HTTPException(400, f"El cliente {c.codigo} no tiene grupo de Zabbix")
+    nuevo = None
+    if datos.portales is not None:
+        nuevo, ids = [], set()
+        for p in datos.portales:
+            if p.id not in ids:
+                ids.add(p.id)
+                nuevo.append({"id": p.id, "disparador": p.disparador, **({"nombre": p.nombre} if p.nombre else {})})
+        if not nuevo:
+            raise HTTPException(400, "Elija al menos un portal, o «Todos los portales del grupo»")
+    if nuevo != c.zabbix_portales:
+        antes = c.zabbix_portales
+        detalle = f"portales de Zabbix: {_texto_portales(antes)} → {_texto_portales(nuevo)}"
+        if antes is not None and nuevo is not None:
+            viejos = {p["id"]: p for p in antes}
+            nuevos = {p["id"]: p for p in nuevo}
+            partes = [f"{len(nuevos.keys() - viejos.keys())} agregados", f"{len(viejos.keys() - nuevos.keys())} quitados",
+                      f"{sum(1 for i in nuevos.keys() & viejos.keys() if nuevos[i].get('nombre') != viejos[i].get('nombre'))} con otro nombre"]
+            detalle += f" ({', '.join(partes)})"
+        c.zabbix_portales = nuevo
+        registrar(db, yo, "editar", f"el cliente {c.etiqueta}", detalle)
+        db.commit()
+    return c
+
+
 def _cliente(db: Session, cid: int) -> Cliente:
     c = db.get(Cliente, cid)
     if not c:

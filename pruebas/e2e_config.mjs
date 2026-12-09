@@ -52,7 +52,9 @@ const ch = (await j(A, "/clientes", "POST", { codigo: "HRA", nombre: "Cliente ho
 const caso1 = { servicio: "SOC", cliente_id: ch.id, alerta: "Hora automática", criticidad: "Alta", resumen_ejecutivo: "x", analisis: "x", acciones_recomendadas: "x" };
 const ev = new Date(Date.now() - 20 * 60e3).toISOString(), t0 = Date.now();
 [s, r] = await j(T.N1, "/casos", "POST", { ...caso1, fecha_evento: ev, fecha_reporte: "2020-01-01T00:00:00Z" }); const hr = r;
-ver("la hora de reporte la pone el servidor", s === 201 && Math.abs(new Date(r.fecha_reporte).getTime() - t0) < 60e3 && r.minutos_respuesta === 20, [s, r.fecha_reporte, r.minutos_respuesta]);
+ver("la hora de reporte la pone el servidor", s === 201 && Math.abs(new Date(r.fecha_reporte).getTime() - t0) < 60e3
+  // minutos con la hora del servidor: el reloj de Docker puede ir unos segundos detrás del de este equipo
+  && r.minutos_respuesta === Math.floor((new Date(r.fecha_reporte) - new Date(ev)) / 60e3) && [19, 20].includes(r.minutos_respuesta), [s, r.fecha_reporte, r.minutos_respuesta]);
 ver("la fecha de bitácora es la de Colombia", r.numero && sql(`select fecha_bitacora = (fecha_reporte at time zone 'America/Bogota')::date from casos where id=${r.id}`) === "t");
 ver("evento en el futuro se rechaza", (await j(T.N1, "/casos", "POST", { ...caso1, fecha_evento: new Date(Date.now() + 120e3).toISOString() }))[0] === 422);
 const datosHr = { ...caso1, fecha_evento: ev };

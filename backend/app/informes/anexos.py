@@ -443,7 +443,8 @@ def resumen(t: dict) -> str:
     if t["tipo"] == "noc_zabbix":
         return f"{d['total']} eventos en el periodo, {d['alertas_distintas']} alertas distintas"
     if t["tipo"] == "portales_web":
-        return f"{len(d['portales'])} portales, disponibilidad promedio {str(d['promedio']).replace('.', ',')} %, {len(d['indisponibilidad'])} caídas"
+        elegidos = f" (elegidos de {d['en_zabbix']} en Zabbix)" if d.get("filtro") and d.get("en_zabbix") else ""
+        return f"{len(d['portales'])} portales{elegidos}, disponibilidad promedio {str(d['promedio']).replace('.', ',')} %, {len(d['indisponibilidad'])} caídas"
     if t["tipo"] == "agentes_noc":
         return f"{d['total']} hosts, {d['activos']} con el agente activo"
     return ""
