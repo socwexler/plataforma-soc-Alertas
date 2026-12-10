@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { clave, ESTADOS, REVISIONES } from "../util";
 import { AlertaAvatar } from "./Avatar";
 
@@ -44,15 +45,15 @@ export function Modal({ titulo, onCerrar, children, pie }) {
     window.addEventListener("keydown", esc);
     return () => window.removeEventListener("keydown", esc);
   }, [onCerrar]);
-  return (
+  // en <body>: dentro de .principal (backdrop-filter) «fixed» no sería respecto a la pantalla
+  return createPortal(
     <div className="modal-fondo" onMouseDown={(e) => e.target === e.currentTarget && onCerrar()}>
       <div className="modal" role="dialog" aria-label={titulo}>
         <h2>{titulo}</h2>
         {children}
         {pie && <div className="pie">{pie}</div>}
       </div>
-    </div>
-  );
+    </div>, document.body);
 }
 
 /** Pide confirmación y ejecuta. Si falla, muestra el motivo sin cerrar. */
