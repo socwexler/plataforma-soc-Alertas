@@ -35,12 +35,18 @@ function Tarjeta({ titulo, nota, error, children, className = "" }) {
   );
 }
 
+/** Etiqueta del portal según su nombre: «Intranet (externo)» → externo. */
+const etiqueta = (p) => (/\((externo|interno)\)$/i.exec(p.sugerido)?.[1] || "").toLowerCase();
+
 /** Portales web de Zabbix que van en el informe. z: { todos, filas, error, base }. */
 function Portales({ z, setZ }) {
   const [q, setQ] = useState("");
+  const [tipo, setTipo] = useState("");        // "" = todos | externo | interno
   const texto = q.trim().toLowerCase();
-  const visibles = z.filas.filter((p) => !texto || `${p.sugerido} ${p.nombre} ${p.disparador} ${p.host}`.toLowerCase().includes(texto));
+  const tipos = ["externo", "interno"].map((t) => [t, z.filas.filter((p) => etiqueta(p) === t).length]).filter(([, n]) => n);
+  const visibles = z.filas.filter((p) => !tipo || etiqueta(p) === tipo).filter((p) => !texto || `${p.sugerido} ${p.nombre} ${p.disparador} ${p.host}`.toLowerCase().includes(texto));
   const elegidos = z.filas.filter((p) => p.elegido).length;
+  const marcados = visibles.filter((p) => p.elegido).length;
   const fila = (id, k, v) => setZ((x) => ({ ...x, filas: x.filas.map((p) => (p.id === id ? { ...p, [k]: v } : p)) }));
   const marcar = (v) => { const ids = new Set(visibles.map((p) => p.id)); setZ((x) => ({ ...x, filas: x.filas.map((p) => (ids.has(p.id) ? { ...p, elegido: v } : p)) })); };
   return (
@@ -55,11 +61,17 @@ function Portales({ z, setZ }) {
       {!z.todos && <>
         <div className="filtros" style={{ margin: "12px 0 8px" }}>
           <Campo etiqueta="Buscar" className="busqueda"><input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Nombre, «externo», «interno», host…" /></Campo>
-          <div className="acciones" style={{ maxWidth: "none" }}>
-            <button className="btn chico" onClick={() => marcar(true)}>Marcar {texto ? "los visibles" : "todos"}</button>
-            <button className="btn chico" onClick={() => marcar(false)}>Desmarcar {texto ? "los visibles" : "todos"}</button>
-          </div>
+          {tipos.length > 0 && <div className="acciones ficha-chips" role="group" aria-label="Filtrar por etiqueta">
+            {[["", "Todos", z.filas.length], ...tipos.map(([t, n]) => [t, `${t[0].toUpperCase()}${t.slice(1)}s`, n])].map(([t, nombre, n]) => (
+              <button key={t} className={`btn chico${tipo === t ? " activo" : ""}`} aria-pressed={tipo === t} onClick={() => setTipo(t)}>{nombre} ({n})</button>))}
+          </div>}
         </div>
+        <label className="check ficha-todos">
+          <input type="checkbox" disabled={!visibles.length} checked={!!visibles.length && marcados === visibles.length}
+                 ref={(el) => { if (el) el.indeterminate = marcados > 0 && marcados < visibles.length; }} onChange={(e) => marcar(e.target.checked)} />
+          <b>Seleccionar {texto ? "los que coinciden con la búsqueda" : tipo ? `todos los ${tipo}s` : "todos"}</b>
+          <span className="tenue">{marcados} de {visibles.length} seleccionados</span>
+        </label>
         <div className="tabla-scroll ficha-portales">
           <table className="tabla">
             <thead><tr><th aria-label="Incluir" /><th>Portal en Zabbix</th><th>Nombre en el informe</th></tr></thead>

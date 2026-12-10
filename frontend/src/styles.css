@@ -418,6 +418,12 @@ button.logo-mini:hover { border-color: var(--acento); }
 .ficha-doc .tenue { font-size: 12px; overflow-wrap: anywhere; }
 .ficha-opciones { display: grid; gap: 6px; }
 .ficha-opciones input { width: auto; accent-color: var(--acento); }
+.filtros > .ficha-chips { flex: 1 1 100%; max-width: none; }
+.ficha-chips .btn.activo { border-color: var(--acento); background: var(--acento-suave); font-weight: 600; }
+.ficha-todos { padding: 9px 10px; border: 1px solid var(--borde); border-bottom: 0; border-radius: 10px 10px 0 0; background: var(--panel-2); cursor: pointer; }
+.ficha-todos .tenue { margin-left: auto; font-size: 12.5px; }
+.ficha-todos + .ficha-portales { border-radius: 0 0 10px 10px; }
+.ficha-todos + .ficha-portales th { border-radius: 0; }
 .ficha-portales { max-height: 340px; overflow: auto; overscroll-behavior: contain; border: 1px solid var(--borde); border-radius: 10px; }
 .ficha-portales th { z-index: 1; }
 .ficha-portales th:last-child { width: 44%; }
