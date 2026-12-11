@@ -1,4 +1,4 @@
-"""Informes mensuales por cliente: datos, anexos de FortiSIEM, textos y descarga en PDF/PPTX."""
+"""Informes mensuales por cliente: datos, anexos del SIEM, textos y descarga en PDF/PPTX."""
 import hashlib
 import re
 from datetime import date, datetime, timezone
@@ -60,6 +60,7 @@ def _detalle(db: Session, inf: Informe) -> dict:
     return {
         **_resumen(inf),
         "sharepoint": sharepoint.activo(),
+        "fuente_siem": {"codigo": inf.cliente.fuente_siem, "nombre": inf.cliente.nombre_siem},
         "zabbix": {"activo": zabbix.activo(), "grupo": inf.cliente.zabbix_grupo, **(an.get("zabbix") or {})},
         "eps_promedio": inf.eps_promedio, "fuentes_integradas": inf.fuentes_integradas,
         "boletines_enviados": inf.boletines_enviados, "boletines": inf.boletines or [], "actividades": inf.actividades or [],
@@ -87,13 +88,24 @@ def _tipo_envio(leidos: list[dict]) -> str | None:
             k = "eps"
         elif k == "fuentes" and "noc" in t["origen"].lower():
             k = "fuentes_noc"
-        if k in sharepoint.TIPOS or k in ("fuentes_noc", "vpn"):
+        elif k == "puertos" and t.get("lado"):      # Wazuh: un archivo por sentido
+            k = f"puertos_{t['lado']}"
+        if k in sharepoint.TIPOS or k in sharepoint.CARPETA_DE or k == "vpn":
             tipos.add(k)
     return tipos.pop() if len(tipos) == 1 else None
 
 
 # anexos que tienen carpeta en SharePoint (la VPN no: su original solo va al anexo Excel)
-ENVIABLES = (*sharepoint.TIPOS, "fuentes_noc")
+ENVIABLES = (*sharepoint.TIPOS, *sharepoint.CARPETA_DE)
+NOMBRES_ENVIO = {**{t: n for t, (n, _) in sharepoint.TIPOS.items()}, "fuentes_noc": "Fuentes integradas (NOC)",
+                 "puertos_entrantes": "Puertos entrantes", "puertos_salientes": "Puertos salientes"}
+
+
+def _mismos(tipo: str) -> list[str]:
+    """Originales que deja sin efecto uno nuevo: el archivo único de puertos y los dos de Wazuh se reemplazan entre sí."""
+    if tipo == "puertos":
+        return ["puertos", "puertos_entrantes", "puertos_salientes"]
+    return [tipo, "puertos"] if tipo.startswith("puertos_") else [tipo]
 
 
 def _guardar_original(db: Session, inf: Informe, archivo: str, contenido: bytes, leidos: list[dict], yo: Usuario,
@@ -102,7 +114,7 @@ def _guardar_original(db: Session, inf: Informe, archivo: str, contenido: bytes,
     tipo = _tipo_envio(leidos)
     if not tipo:
         return None
-    db.execute(delete(AnexoArchivo).where(AnexoArchivo.informe_id == inf.id, AnexoArchivo.tipo == tipo))
+    db.execute(delete(AnexoArchivo).where(AnexoArchivo.informe_id == inf.id, AnexoArchivo.tipo.in_(_mismos(tipo))))
     db.add(AnexoArchivo(informe_id=inf.id, tipo=tipo, nombre=(archivo or "anexo.csv")[:260], tamano=len(contenido),
                         sha256=hashlib.sha256(contenido).hexdigest(), contenido=contenido, subido_por=yo.nombre,
                         origen=origen, ruta=ruta))
@@ -112,8 +124,7 @@ def _guardar_original(db: Session, inf: Informe, archivo: str, contenido: bytes,
 def _envios(db: Session, inf: Informe) -> list[dict]:
     filas = db.scalars(select(AnexoArchivo).where(AnexoArchivo.informe_id == inf.id, AnexoArchivo.origen == "manual",
                                                  AnexoArchivo.tipo.in_(ENVIABLES)).order_by(AnexoArchivo.tipo)).all()
-    nombres = {**{t: n for t, (n, _) in sharepoint.TIPOS.items()}, "fuentes_noc": "Fuentes integradas (NOC)"}
-    return [{"tipo": a.tipo, "nombre_tipo": nombres.get(a.tipo, a.tipo), "archivo": a.nombre, "tamano": a.tamano,
+    return [{"tipo": a.tipo, "nombre_tipo": NOMBRES_ENVIO.get(a.tipo, a.tipo), "archivo": a.nombre, "tamano": a.tamano,
              "subido_por": a.subido_por, "creado_en": a.creado_en,
              "destino": sharepoint.nombre_envio(inf.cliente, inf.periodo_inicio, a.tipo, a.nombre),
              "enviado_en": a.enviado_en, "enviado_por": a.enviado_por, "ruta": a.ruta, "error": a.error} for a in filas]
@@ -129,18 +140,21 @@ def _sin_archivo(inf: Informe, guardados: set[str]) -> list[dict]:
         for t in tablas:
             tipo = _tipo_envio([t])
             if tipo:
+                if tipo.startswith("puertos"):
+                    for x in _mismos(tipo):
+                        ultimo.pop(x, None)
                 ultimo[tipo] = ("sharepoint" if a.get("origen") == "SharePoint"
                                 else "antes" if unico else "excel")
     an = inf.anexos or {}
     cargado = {"eps": inf.eps_promedio is not None or bool(an.get("eps_historico")),
-               **{k: bool(an.get(k)) for k in ("fuentes", "fuentes_noc", "paises_entrantes", "paises_salientes", "puertos", "ips")}}
-    nombres = {**{t: n for t, (n, _) in sharepoint.TIPOS.items()}, "fuentes_noc": "Fuentes integradas (NOC)"}
-    return [{"tipo": t, "nombre_tipo": nombres[t], "motivo": ultimo[t]}
+               **{k: bool(an.get(k)) for k in ("fuentes", "fuentes_noc", "paises_entrantes", "paises_salientes", "puertos", "ips")},
+               **{f"puertos_{k}": bool((an.get("puertos") or {}).get(k)) for k in ("entrantes", "salientes")}}
+    return [{"tipo": t, "nombre_tipo": NOMBRES_ENVIO[t], "motivo": ultimo[t]}
             for t in sorted(ultimo) if cargado.get(t) and t not in guardados]
 
 
 class Envio(BaseModel):
-    tipos: list[Literal["eps", "fuentes", "fuentes_noc", "paises_entrantes", "paises_salientes", "puertos", "ips"]] | None = None
+    tipos: list[Literal["eps", "fuentes", "fuentes_noc", "paises_entrantes", "paises_salientes", "puertos", "puertos_entrantes", "puertos_salientes", "ips"]] | None = None
 
 
 @router.post("/{iid}/sharepoint/enviar")
@@ -337,7 +351,7 @@ async def cargar_anexos(iid: int, archivos: list[UploadFile], db: Session = Depe
             errores.append(f"{a.filename}: supera 60 MB")
             continue
         try:
-            leidos = ax.leer_anexo(a.filename or "anexo.csv", contenido)
+            leidos = ax.leer_anexo(a.filename or "anexo.csv", contenido, inf.cliente.fuente_siem)
         except ax.ErrorAnexo as e:
             errores.append(str(e))
             continue
@@ -365,7 +379,7 @@ def _aplicar_anexo(inf: Informe, archivo: str, leidos: list[dict], yo: Usuario, 
     if anexos.get("fuentes") and (not inf.fuentes_integradas or inf.fuentes_integradas == previo):
         inf.fuentes_integradas = anexos["fuentes"]["total"]
     detalle = [{"tipo": t["tipo"], "nombre": ax.NOMBRES.get(t["tipo"], t["tipo"]), "origen": t["origen"],
-                "filas": t["filas"], "resumen": ax.resumen(t)} for t in leidos]
+                "filas": t["filas"], "resumen": ax.resumen(t), **{k: t[k] for k in ("lado", "avisos") if t.get(k)}} for t in leidos]
     inf.archivos = [*(inf.archivos or []), {"archivo": archivo, "tablas": detalle, "por": yo.nombre,
                                             "fecha": datetime.now(TZ).isoformat(timespec="minutes"), **extra}]
     inf.anexos = anexos
@@ -411,7 +425,7 @@ def sharepoint_traer(iid: int, datos: TraerSP, db: Session = Depends(get_db), yo
             errores.append(f"{nombre_tipo}: {b['error']}")
             continue
         try:
-            leidos = ax.leer_anexo(b["archivo"], b["contenido"])   # sin la carpeta: un archivo de entrantes en salientes se rechaza
+            leidos = ax.leer_anexo(b["archivo"], b["contenido"], inf.cliente.fuente_siem)   # sin la carpeta: un archivo de entrantes en salientes se rechaza
         except ax.ErrorAnexo as e:
             errores.append(f"{nombre_tipo}: {e}")
             continue
@@ -472,7 +486,7 @@ def quitar_anexo(iid: int, tipo: str, db: Session = Depends(get_db), _=Depends(r
     if not any(anexos.get(k) for k in ("noc_zabbix", "portales_web", "agentes_noc")):
         anexos.pop("zabbix", None)
     inf.anexos = anexos
-    db.execute(delete(AnexoArchivo).where(AnexoArchivo.informe_id == inf.id, AnexoArchivo.tipo == tipo))   # en SharePoint no se borra
+    db.execute(delete(AnexoArchivo).where(AnexoArchivo.informe_id == inf.id, AnexoArchivo.tipo.in_(_mismos(tipo))))   # en SharePoint no se borra
     db.commit()
     return _detalle(db, inf)
 

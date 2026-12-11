@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { api } from "../api";
 import { useAuth } from "../auth";
 import { ResumenContrato } from "../components/Contrato";
-import { FichaCliente, periodo } from "../components/FichaCliente";
+import { FichaCliente, FUENTES_SIEM, periodo } from "../components/FichaCliente";
 import { ImagenPrivada } from "../components/Imagen";
 import { Campo, MsgError } from "../components/Ui";
 import { clave, fechaHora } from "../util";
@@ -49,11 +49,12 @@ function PanelGlpi() {
 
 const Marca = ({ ok, children, title }) => <span className={`badge ${ok ? "contrato-vigente" : "etq"}`} title={title}>{children}</span>;
 
-/** Qué tiene configurado el cliente: correos, GLPI y Zabbix. */
+/** Qué tiene configurado el cliente: de dónde salen sus anexos, correos, GLPI y Zabbix. */
 function Configuracion({ c }) {
   const n = c.zabbix_portales_elegidos;
   return (
     <span className="resumen-contrato">
+      <Marca ok title="Fuente de los anexos del informe">{FUENTES_SIEM[c.fuente_siem] || c.fuente_siem}</Marca>
       <Marca ok={c.total_correos > 0} title="Destinatarios del correo de alerta">{c.total_correos ? `${c.total_correos} correo${c.total_correos > 1 ? "s" : ""}` : "Sin correos"}</Marca>
       <Marca ok={c.glpi_entidad_id != null} title={c.glpi_entidad_id != null ? `Entidad ${c.glpi_entidad_id}` : "Sin entidad de GLPI"}>{c.glpi_entidad_id != null ? `GLPI ${c.glpi_entidad_id}` : "Sin GLPI"}</Marca>
       {c.zabbix_grupo && <Marca ok title={`Grupo «${c.zabbix_grupo}»`}>Zabbix{n != null && ` · ${n} portal${n === 1 ? "" : "es"}`}</Marca>}

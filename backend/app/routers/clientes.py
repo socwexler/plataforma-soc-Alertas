@@ -54,7 +54,8 @@ def crear(datos: ClienteIn, db: Session = Depends(get_db), yo: Usuario = Depends
 
 
 # Campos que solo cambia quien tiene clientes.admin (Líder y Admin): identifican al cliente o lo conectan con otros sistemas
-_SOLO_ADMIN = {"codigo": "el código", "activo": "el estado", "glpi_entidad_id": "la entidad de GLPI", "sharepoint_carpeta": "la carpeta de SharePoint", "zabbix_grupo": "el grupo de Zabbix"}
+_SOLO_ADMIN = {"codigo": "el código", "activo": "el estado", "glpi_entidad_id": "la entidad de GLPI", "sharepoint_carpeta": "la carpeta de SharePoint", "zabbix_grupo": "el grupo de Zabbix",
+               "fuente_siem": "la fuente de los anexos"}
 
 
 @router.put("/{cid}", response_model=ClienteOut)
@@ -68,10 +69,12 @@ def editar(cid: int, datos: ClienteIn, db: Session = Depends(get_db), yo: Usuari
         if distintos:
             raise HTTPException(403, f"Solo el Líder SOC o el Administrador cambian {', '.join(distintos)}")
         datos = datos.model_copy(update={k: getattr(c, k) for k in _SOLO_ADMIN})
+    if "fuente_siem" not in datos.model_fields_set:     # una página abierta antes de la 0022 no la envía: se conserva
+        datos = datos.model_copy(update={"fuente_siem": c.fuente_siem})
     if db.scalar(select(Cliente).where(func.lower(Cliente.codigo) == datos.codigo.lower(), Cliente.id != cid)):
         raise HTTPException(409, "Ya existe un cliente con ese código")
     grupo_antes = c.zabbix_grupo
-    cambios = aplicar(c, datos.model_dump(), {"activo": "activo", "dia_corte": "día de corte", "codigo": "código"})
+    cambios = aplicar(c, datos.model_dump(), {"activo": "activo", "dia_corte": "día de corte", "codigo": "código", "fuente_siem": "fuente de los anexos"})
     if c.zabbix_grupo != grupo_antes and c.zabbix_portales is not None:
         # los portales elegidos eran de otro grupo
         cambios += f"; portales de Zabbix: {len(c.zabbix_portales)} elegidos → todos los del grupo"

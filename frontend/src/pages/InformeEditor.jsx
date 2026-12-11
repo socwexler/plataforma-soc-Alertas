@@ -193,10 +193,12 @@ export default function InformeEditor() {
       </div>
 
       <div className="panel">
-        <h2>2. Anexos de FortiSIEM</h2>
+        <h2>2. Anexos de {inf.fuente_siem.nombre}</h2>
         <p className="tenue" style={{ marginTop: 0 }}>
-          Cargue los CSV exportados de FortiSIEM (países entrantes y salientes, puertos, ataques IPS, fuentes, EPS) o el Excel del informe con sus hojas.
+          Cargue los CSV exportados de {inf.fuente_siem.nombre} (países entrantes y salientes, puertos, ataques IPS, fuentes, EPS) o el Excel del informe con sus hojas.
           El tipo se reconoce por los encabezados. Un archivo nuevo del mismo tipo reemplaza al anterior.
+          {inf.fuente_siem.codigo === "WAZUH" && " De Wazuh se leen las tablas de países, puertos e IPS exportadas en CSV; los puertos entrantes y los salientes pueden venir en archivos separados. Solo se cuenta el tráfico permitido con direcciones públicas."}
+          {inf.fuente_siem.codigo === "SECURONIX" && " Los archivos de Securonix aún no se leen: solo si tienen las columnas del formato general."}
         </p>
         {editable && (
           <div className="acciones" style={{ marginBottom: 12 }}>
@@ -208,8 +210,9 @@ export default function InformeEditor() {
         )}
         {sp && <TraerSharePoint id={id} onCerrar={() => setSp(false)} onCargado={(c) => { setSp(false); aplicar(c.informe); setCarga(c); }} />}
         {carga && (
-          <div className={`alerta ${carga.errores.length ? "aviso" : "ok"}`}>
-            {carga.resultados.map((r) => <div key={r.ruta || r.archivo}><b>{r.archivo}:</b> {r.tablas.map((t) => `${t.nombre} (${t.resumen})`).join(" · ")}{r.ruta && <span className="tenue"> · SharePoint: {r.ruta}</span>}</div>)}
+          <div className={`alerta ${carga.errores.length || carga.resultados.some((r) => r.tablas.some((t) => t.avisos)) ? "aviso" : "ok"}`}>
+            {carga.resultados.map((r) => <div key={r.ruta || r.archivo}><b>{r.archivo}:</b> {r.tablas.map((t) => `${t.nombre} (${t.resumen})`).join(" · ")}{r.ruta && <span className="tenue"> · SharePoint: {r.ruta}</span>}
+              {[...new Set(r.tablas.flatMap((t) => t.avisos || []))].map((a) => <div key={a} className="tenue">⚠ {a}</div>)}</div>)}
             {carga.errores.map((e) => <div key={e}>⚠ {e}</div>)}
           </div>
         )}

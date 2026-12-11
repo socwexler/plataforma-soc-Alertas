@@ -46,7 +46,7 @@ export default function Informes() {
   return (
     <>
       <div className="cabecera">
-        <div><h1>Informes mensuales</h1><p>Informe ejecutivo en Word y PDF (plantilla corporativa) y presentación web exportable a PDF, calculados desde la bitácora y los anexos de FortiSIEM.</p></div>
+        <div><h1>Informes mensuales</h1><p>Informe ejecutivo en Word y PDF (plantilla corporativa) y presentación web exportable a PDF, calculados desde la bitácora y los anexos del SIEM de cada cliente.</p></div>
       </div>
       <MsgError e={error} />
 

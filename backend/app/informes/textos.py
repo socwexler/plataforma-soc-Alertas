@@ -175,7 +175,7 @@ def generar(cliente, informe, m: dict) -> dict[str, str]:
     f = an.get("fuentes")
     total_f = informe.fuentes_integradas or (f or {}).get("total")
     if total_f:
-        txt = f"Actualmente se tienen {n(total_f)} fuentes integradas en la herramienta FortiSIEM, provenientes de " \
+        txt = f"Actualmente se tienen {n(total_f)} fuentes integradas en la herramienta {cliente.nombre_siem}, provenientes de " \
               f"diferentes plataformas, tecnologías y fabricantes."
         if f and f.get("por_tipo"):
             pt = f["por_tipo"]
@@ -187,7 +187,7 @@ def generar(cliente, informe, m: dict) -> dict[str, str]:
             if f.get("sin_dato_envio"):
                 txt += f" Sin dato de envío en el SIEM: {n(f['sin_dato_envio'])}."
         elif f and f.get("por_estado"):
-            txt += "\n\nSegún su estado en FortiSIEM: " + lista([f"{n(e['total'])} {e['estado']}" for e in f["por_estado"]]) + "."
+            txt += f"\n\nSegún su estado en {cliente.nombre_siem}: " + lista([f"{n(e['total'])} {e['estado']}" for e in f["por_estado"]]) + "."
         t["fuentes"] = txt
 
     if informe.eps_promedio:

@@ -1,4 +1,4 @@
-"""Lectura de los anexos exportados de FortiSIEM (CSV o Excel).
+"""Lectura de los anexos exportados de FortiSIEM (CSV o Excel); los de Wazuh, en wazuh.py.
 
 El tipo de cada tabla se detecta por sus encabezados, así que sirven tanto los CSV crudos
 (p. ej. "Paises salientes.csv", "report1794971796.csv") como las hojas de los Excel que hoy
@@ -12,6 +12,7 @@ from datetime import date, datetime
 
 from openpyxl import load_workbook
 
+from ..models import FUENTES_SIEM
 from ..normalizacion import clave
 from .paises import es_colombia, pais_es
 
@@ -358,8 +359,10 @@ NOMBRES_ZABBIX = {"noc_zabbix": "Eventos NOC (Zabbix)", "portales_web": "Disponi
                   "agentes_noc": "Fuentes NOC (agentes de Zabbix)"}
 
 
-def leer_anexo(nombre: str, contenido: bytes) -> list[dict]:
-    """Devuelve [{tipo, origen, filas, datos}] por cada tabla reconocida del archivo."""
+def leer_anexo(nombre: str, contenido: bytes, fuente: str = "FORTISIEM") -> list[dict]:
+    """Devuelve [{tipo, origen, filas, datos}] por cada tabla reconocida del archivo. fuente: el SIEM del cliente."""
+    from . import wazuh     # usa este módulo
+    siem = FUENTES_SIEM.get(fuente, fuente)
     n = nombre.lower()
     if n.endswith((".xlsx", ".xlsm")):
         tablas = _tablas_xlsx(contenido)
@@ -370,6 +373,12 @@ def leer_anexo(nombre: str, contenido: bytes) -> list[dict]:
     salida = []
     try:
         for origen, enc, filas in tablas:
+            if origen == "CSV" and wazuh.es_wazuh(enc):
+                if fuente != "WAZUH":
+                    raise ErrorAnexo(f"{nombre} es un exporte de Wazuh y la fuente de este cliente es {siem}: no se cargó. Revise que el "
+                                     "archivo sea de este cliente; si lo es, cambie la fuente en Clientes → Conexiones.")
+                salida += wazuh.leer(enc, filas, nombre)
+                continue
             claves = [clave(c) for c in enc]
             tipo = _detectar(claves)
             if not tipo:
@@ -379,11 +388,13 @@ def leer_anexo(nombre: str, contenido: bytes) -> list[dict]:
                 origen = nombre
             elif "noc" in nombre.lower() and "noc" not in origen.lower():
                 origen = f"{origen} ({nombre})"
-            salida.append({"tipo": t, "origen": origen, "filas": cuenta, "datos": datos})
+            ajeno = fuente == "WAZUH" and origen == nombre and tipo in ("paises", "puertos", "ips", "vpn")
+            salida.append({"tipo": t, "origen": origen, "filas": cuenta, "datos": datos,
+                           **({"avisos": [f"no tiene las columnas de {siem}: revise que sea de este cliente"]} if ajeno else {})})
     except (csv.Error, ValueError) as e:
         raise ErrorAnexo(f"No se pudo leer {nombre}: {e}") from e
     if not salida:
-        raise ErrorAnexo(f"No se reconoció el contenido de {nombre}. Se esperan exportes de FortiSIEM de países, "
+        raise ErrorAnexo(f"No se reconoció el contenido de {nombre}. Se esperan exportes de {siem} de países, "
                          "puertos, ataques IPS, fuentes, EPS o inicios de sesión VPN (o las hojas del Excel del informe).")
     return salida
 

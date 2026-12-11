@@ -35,6 +35,9 @@ TIPOS: dict[str, tuple[str, set[str]]] = {
     "puertos": ("Puertos", {"puertos"}),
     "ips": ("Ataques IPS", {"ips"}),
 }
+# anexos que comparten la carpeta de otro y se distinguen por el sufijo
+CARPETA_DE = {"fuentes_noc": "fuentes", "puertos_entrantes": "puertos", "puertos_salientes": "puertos"}
+SUFIJOS = {"fuentes_noc": "_NOC", "puertos_entrantes": "_entrantes", "puertos_salientes": "_salientes"}
 
 
 class ErrorSP(Exception):
@@ -291,11 +294,11 @@ def nombres_cliente(c: Cliente) -> list[str]:
 
 
 def sugerido(nombre: str, codigos: list[str], inicio: date) -> bool:
-    """CODIGO_AAAA-MM (también CODIGO AAAA_MM, CODIGO-AAAAMM…) con sufijo _NOC opcional."""
+    """CODIGO_AAAA-MM (también CODIGO AAAA_MM, CODIGO-AAAAMM…) con sufijo _NOC, _entrantes o _salientes opcional."""
     base, _, ext = nombre.rpartition(".")
     if f".{ext.lower()}" not in EXTENSIONES:
         return False
-    pat = rf"^(?:{'|'.join(re.escape(c) for c in codigos)})[ _-]+{inicio.year}[ _-]?{inicio.month:02d}(?:[ _-]+noc)?$"
+    pat = rf"^(?:{'|'.join(re.escape(c) for c in codigos)})[ _-]+{inicio.year}[ _-]?{inicio.month:02d}(?:[ _-]+(?:noc|entrantes|salientes))?$"
     return re.match(pat, base.strip(), re.IGNORECASE) is not None
 
 
@@ -361,10 +364,11 @@ def traer(cliente: Cliente, pedidos: list[tuple[str, str]]) -> list[dict]:
 
 
 def nombre_envio(cliente: Cliente, inicio: date, tipo: str, original: str) -> str:
-    """CODIGO_AAAA-MM.ext (mes en que empieza el periodo); las fuentes NOC llevan _NOC. Es lo que «Traer» propone."""
+    """CODIGO_AAAA-MM.ext (mes en que empieza el periodo); las fuentes NOC llevan _NOC y los puertos de Wazuh, que vienen en
+    dos archivos, _entrantes o _salientes. Es lo que «Traer» propone."""
     ext = os.path.splitext(original)[1].lower()
     ext = ext if ext in EXTENSIONES else ".csv"
-    return f"{cliente.codigo}_{inicio.year}-{inicio.month:02d}{'_NOC' if tipo == 'fuentes_noc' else ''}{ext}"
+    return f"{cliente.codigo}_{inicio.year}-{inicio.month:02d}{SUFIJOS.get(tipo, '')}{ext}"
 
 
 def enviar(cliente: Cliente, inicio: date, archivos: list[tuple[str, str, bytes]]) -> list[dict]:
@@ -376,7 +380,7 @@ def enviar(cliente: Cliente, inicio: date, archivos: list[tuple[str, str, bytes]
         for tipo, original, contenido in archivos:
             r = {"tipo": tipo, "ruta": None, "error": None}
             try:
-                ct = _carpeta_tipo(raiz, "fuentes" if tipo == "fuentes_noc" else tipo)
+                ct = _carpeta_tipo(raiz, CARPETA_DE.get(tipo, tipo))
                 nombres = nombres_cliente(cliente)
                 sub = next((x.nombre for x in f.hijos([ct.nombre]) if x.carpeta
                             and any(x.nombre.strip().lower() == n.lower() for n in nombres)), None)

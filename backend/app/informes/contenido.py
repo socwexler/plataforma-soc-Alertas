@@ -2,6 +2,7 @@
 from datetime import date
 
 from . import graficos_svg as g
+from ..models import FUENTES_SIEM
 from .periodos import nombre_informe
 from .textos import CLAVES, n, pct
 
@@ -15,6 +16,7 @@ def armar(informe, metricas: dict, svg: bool = False) -> dict:
     an = informe.anexos or {}
     tx = {k: (informe.textos or {}).get(k, "") for k in CLAVES}
     servicios = metricas["servicios"]
+    siem = FUENTES_SIEM.get(metricas.get("fuente_siem"), "FortiSIEM")     # los finales anteriores a la 0022 no lo traen
     periodo_actual = metricas["periodos"][-1]
     cortas = [p["corta"] for p in metricas["periodos"]]
 
@@ -89,7 +91,7 @@ def armar(informe, metricas: dict, svg: bool = False) -> dict:
         kpis.append(("Eventos NOC", n(nz["total"]), "del monitoreo en Zabbix"))
     total_fuentes = informe.fuentes_integradas or (fuentes or {}).get("total")
     if total_fuentes:
-        kpis.append(("Fuentes integradas", n(total_fuentes), "en FortiSIEM"))
+        kpis.append(("Fuentes integradas", n(total_fuentes), f"en {siem}"))
     if fuentes_noc:
         kpis.append(("Fuentes NOC", n(fuentes_noc["total"]), "integradas al monitoreo NOC"))
     if portales and portales.get("portales"):

@@ -47,6 +47,9 @@ class CambioClave(BaseModel):
 
 
 # ---------- Clientes ----------
+FuenteSiem = Literal["FORTISIEM", "WAZUH", "SECURONIX"]
+
+
 class ClienteIn(BaseModel):
     codigo: str = Field(min_length=2, max_length=20)
     nombre: str = Field(min_length=2, max_length=200)
@@ -56,6 +59,7 @@ class ClienteIn(BaseModel):
     eps_contratados: int | None = None
     fuentes_licencia: int | None = None
     glpi_entidad_id: int | None = None
+    fuente_siem: FuenteSiem = "FORTISIEM"
     sharepoint_carpeta: str | None = Field(default=None, max_length=80, pattern=r"^[^/\\:*?\"<>|\x00-\x1f]*$")
     zabbix_grupo: str | None = Field(default=None, max_length=200)
     activo: bool = True

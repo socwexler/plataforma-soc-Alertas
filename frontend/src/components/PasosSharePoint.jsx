@@ -78,13 +78,13 @@ export default function PasosSharePoint({ version }) {
       <details open>
         <summary><b>Cada mes</b> <span className="tenue">equipo del SOC</span></summary>
         <ol className="pasos">
-          <Paso>Exporte de FortiSIEM los 6 anexos <b>con el periodo de corte de cada cliente</b> (no el mes calendario si su corte es otro).</Paso>
+          <Paso>Exporte los 6 anexos de la fuente de cada cliente (FortiSIEM, Wazuh…) <b>con el periodo de corte de cada cliente</b> (no el mes calendario si su corte es otro).</Paso>
           <Paso>
             Guarde cada uno en la subcarpeta del cliente dentro de su carpeta:
             <ul className="carpetas-paso">{Object.entries(e.carpetas).map(([t, c]) => <li key={t}><b>{e.nombres[t]}:</b> carpeta «{c}…»</li>)}</ul>
           </Paso>
-          <Paso>Nombre: <code>CODIGO_AAAA-MM.csv</code> con el mes en que <b>empieza</b> el periodo; las fuentes NOC, <code>CODIGO_AAAA-MM_NOC.csv</code>. Ej.: del 16 de octubre al 15 de noviembre de 2026 → <code>CODIGO_2026-10.csv</code>.</Paso>
-          <Paso>En el informe, sección 2 (Anexos de FortiSIEM): <b>Traer de SharePoint</b>, revise lo marcado y cargue.</Paso>
+          <Paso>Nombre: <code>CODIGO_AAAA-MM.csv</code> con el mes en que <b>empieza</b> el periodo; las fuentes NOC, <code>CODIGO_AAAA-MM_NOC.csv</code>; los puertos de Wazuh, <code>…_entrantes.csv</code> y <code>…_salientes.csv</code>. Ej.: del 16 de octubre al 15 de noviembre de 2026 → <code>CODIGO_2026-10.csv</code>.</Paso>
+          <Paso>En el informe, sección 2 (Anexos): <b>Traer de SharePoint</b>, revise lo marcado y cargue.</Paso>
         </ol>
       </details>
     </div>

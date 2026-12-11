@@ -17,6 +17,7 @@ from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.utils import get_column_letter
 
 from . import anexos as ax
+from . import wazuh
 
 MAX_FILAS = 300_000
 MAX_CELDA = 32767
@@ -94,6 +95,8 @@ def _original(archivo) -> tuple[list, list] | None:
                 return [x for x in enc], [list(r) for r in filas if any(c not in (None, "") for c in r)]
         else:
             for _origen, enc, filas in ax._tablas_csv(archivo.contenido):
+                if wazuh.es_wazuh(enc):
+                    return wazuh.para_anexo(enc, filas, archivo.tipo, archivo.nombre)
                 return enc, [r for r in filas if any(c.strip() for c in r)]
     except (ValueError, csv.Error, OSError):
         return None
@@ -167,7 +170,11 @@ def generar(informe, metricas: dict, periodo: str, originales: dict) -> bytes:
                        [("Por usuario", ["Usuario", "País", "Inicios"], [[x["usuario"], x["pais"], x["total"]] for x in v["por_usuario"]])],
                        [20, 32, 18, 16, 18, 10, 12, 8])
     p = an.get("puertos")
-    if p and (p.get("entrantes") or p.get("salientes")):
+    lados = [(t, _original(originales[k])) for k, t in (("puertos_entrantes", "Entrantes"), ("puertos_salientes", "Salientes")) if k in originales]
+    lados = [(t, *x) for t, x in lados if x]
+    if p and lados:     # Wazuh: un archivo por sentido
+        lib.hoja("Puertos", "Puertos con conexión aceptada entrantes/salientes permitidos", lados)
+    elif p and (p.get("entrantes") or p.get("salientes")):
         desde_original("puertos", "Puertos", "Puertos no comunes con conexión aceptada entrantes/salientes permitidos",
                        [("Entrante", ["Puerto", "Servicio", "Total"], [[x["puerto"], x["servicio"], x["total"]] for x in p.get("entrantes") or []]),
                         ("Saliente", ["Puerto", "Servicio", "Total"], [[x["puerto"], x["servicio"], x["total"]] for x in p.get("salientes") or []])])

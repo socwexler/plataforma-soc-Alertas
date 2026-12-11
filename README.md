@@ -17,7 +17,7 @@ Reemplaza la bitácora en Excel por una aplicación web con base de datos.
 - Migraciones de esquema con Alembic: las actualizaciones no borran datos.
 
 **Fase 3 (esta versión):**
-- Informe mensual por cliente, calculado desde la bitácora y los anexos de FortiSIEM.
+- Informe mensual por cliente, calculado desde la bitácora y los anexos de su SIEM (FortiSIEM o Wazuh).
 - **Informe ejecutivo en Word** sobre la plantilla corporativa *Plantilla Informes Técnicos y Ejecutivo 2026 - SOC para cliente*.
 - **El mismo informe en PDF**, con idéntico formato.
 - **Presentación en HTML/CSS** con la identidad Wexler: modo presentación y exportación a PDF.
@@ -220,7 +220,7 @@ En el menú **Informes**: elija el cliente y el periodo, y pulse **Crear informe
 
 ### Qué se carga en el editor del informe
 
-1. **Anexos de FortiSIEM** (botón *Cargar archivos*). El tipo se reconoce por los encabezados y solo se guarda el resultado agregado. Sirven:
+1. **Anexos del SIEM del cliente** (botón *Cargar archivos*; ver *Fuente de los anexos*). El tipo se reconoce por los encabezados y solo se guarda el resultado agregado. Sirven:
 
    | Anexo | Archivo |
    |---|---|
@@ -238,6 +238,28 @@ En el menú **Informes**: elija el cliente y el periodo, y pulse **Crear informe
 4. **Textos:** se redactan solos con los datos (resumen del trimestre, alertas, categorías, fuentes, países, IPS, recomendaciones y conclusiones). Se pueden editar, y **Regenerar** vuelve a redactarlos con los datos actuales.
 
 Las secciones sin datos (por ejemplo, sin anexo de IPS) se omiten del informe, y la numeración se ajusta sola. Así cada cliente tiene su propio informe sin configurar nada (decisión del 2026-12-07): con VPN, portales web o NOC de Zabbix aparecen esas secciones.
+
+### Fuente de los anexos: FortiSIEM, Wazuh o Securonix
+
+No todos los clientes usan el mismo SIEM (0022). En *Clientes → abrir el cliente → Conexiones → Fuente de los anexos del informe* (Líder y Administrador; por defecto FortiSIEM) se elige de dónde salen. La fuente define cómo se leen los archivos y el nombre del SIEM en los textos y la presentación; queda congelada con el informe final.
+
+- **FortiSIEM:** los formatos de la tabla anterior.
+- **Wazuh:** tablas de OpenSearch Dashboards exportadas en CSV (*Formatted* o *Raw*), con columnas `data.<campo>: Descending` y `Count`. Los campos son los del FortiGate:
+
+  | Anexo | Columnas |
+  |---|---|
+  | Países entrantes | `data.srccountry`, `data.srcintfrole` (`wan`), `data.action` |
+  | Países salientes | `data.dstcountry`, `data.srccountry`, `data.action` |
+  | Puertos (uno o dos archivos) | `data.dstport`, `data.service`, `data.srccountry`, `data.dstcountry`, `data.srcintfrole`, `data.dstintfrole`, `data.action` |
+  | Ataques IPS | `data.attack`, `data.action` (`dropped`, `blocked`, `clear_session`… = bloqueado), `data.severity` opcional |
+
+  - **Sentido:** se deduce por fila. Origen público y destino privado = entrante; al revés, saliente; si los dos son públicos decide el rol de la interfaz (`wan`/`lan`). `Reserved` es como el FortiGate llama a las direcciones privadas: el tráfico entre dos privadas no cuenta, y un archivo que solo trae eso se rechaza indicando el filtro.
+  - **Permitido:** no se cuentan los bloqueados ni las conexiones fallidas (`ip-conn`, `dns`) o apenas iniciadas (`start`). El informe avisa cuántos eventos quedaron por fuera, si falta `data.action` y si el archivo parece recortado por el tamaño de la tabla (justo 10, 20, 50, 100… valores): súbalo en el panel antes de exportar.
+  - Los puertos entrantes y salientes pueden venir en archivos separados: se guardan los dos y van a SharePoint como `CODIGO_AAAA-MM_entrantes.csv` y `…_salientes.csv`. En el anexo Excel, las columnas salen en español y solo con lo que cuenta.
+  - Las **fuentes integradas** y el **EPS** de estos clientes se cargan con el formato general o se escriben en *Datos del servicio*.
+- **Securonix:** se puede elegir, pero sus archivos aún no se leen (falta una muestra); solo los del formato general.
+
+Un exporte de Wazuh en un cliente con otra fuente **no se carga**: es un control para no mezclar clientes. Los archivos no traen fechas: revise que cubran el periodo de corte del cliente.
 
 ### Zabbix (NOC, portales web y agentes)
 
@@ -316,9 +338,9 @@ Para enviar al cliente: fondo claro, con más detalle, en PDF o HTML (panel *Pre
 - **Interacción:** clic en una criticidad para resaltarla, clic en la agenda para ir a una sección, clic en un boletín para ampliarlo, ayuda al pasar el cursor.
 - **Mapa:** ubica los países del anexo (`informes/mapa.py`), con pestañas Entrantes/Salientes, zoom y arrastre. El PDF trae un mapa por sentido. Un país sin ubicación conocida se lista al lado.
 - **El fondo del mapa se carga de Internet** (NASA GIBS y OpenStreetMap, sin clave) desde el navegador de quien presenta, y desde el servidor para el PDF. Solo se piden imágenes del mundo; no se envían datos del cliente. Sin conexión quedan las ubicaciones sobre una cuadrícula. Se cambia o desactiva con `MAPA_BASE`, `MAPA_LINEAS`, `MAPA_ATRIBUCION`.
-- **Ficha del cliente:** en **Clientes**, al hacer clic en una fila se abre una sola ventana con todo: datos y logo, contrato con PMO y documentos, correos de las alertas, conexiones (GLPI, SharePoint, Zabbix) y los portales de Zabbix que van en el informe. Un solo *Guardar cambios* envía lo que cambió; si algo no se puede guardar, lo demás sí y el motivo sale en su recuadro. El logo y los documentos se guardan al cargarlos. Al cerrar con cambios sin guardar, avisa. Deshabilitar y eliminar (Líder y Administrador) están abajo a la izquierda. El CISO la ve solo para consulta. La lista tiene buscador y muestra qué le falta a cada cliente (correos, GLPI, Zabbix).
+- **Ficha del cliente:** en **Clientes**, al hacer clic en una fila se abre una sola ventana con todo: datos y logo, contrato con PMO y documentos, correos de las alertas, conexiones (fuente de los anexos, GLPI, SharePoint, Zabbix) y los portales de Zabbix que van en el informe. Un solo *Guardar cambios* envía lo que cambió; si algo no se puede guardar, lo demás sí y el motivo sale en su recuadro. El logo y los documentos se guardan al cargarlos. Al cerrar con cambios sin guardar, avisa. Deshabilitar y eliminar (Líder y Administrador) están abajo a la izquierda. El CISO la ve solo para consulta. La lista tiene buscador y muestra qué le falta a cada cliente (correos, GLPI, Zabbix).
 - **Contrato del cliente:** *Clientes → abrir el cliente → Contrato y PMO*. Guarda el número, las fechas de inicio y de finalización, el PMO (nombre, correo y teléfono) y los documentos: contrato, otrosíes, prórrogas, actas u otros (PDF, Word, Excel o imagen hasta 30 MB, validados por contenido). La lista marca *Vence en N días* desde `CONTRATO_AVISO_DIAS` antes (60 por defecto), *Vencido* y *Por iniciar*; no se envían correos. Lo ven y lo modifican el N2, el N3, el Líder y el Administrador; el CISO solo lo consulta y el N1 no ve ni los datos ni los documentos. Cada cambio queda en la auditoría. Un cliente con documentos no se elimina: se deshabilita.
-- **Datos del cliente:** el N2 y el N3 editan el nombre, los servicios, el día de corte, los EPS, los correos, el logo y el contrato. Crear, deshabilitar o eliminar un cliente y cambiar su código, la entidad de GLPI o la carpeta de SharePoint es del Líder y el Administrador.
+- **Datos del cliente:** el N2 y el N3 editan el nombre, los servicios, el día de corte, los EPS, los correos, el logo y el contrato. Crear, deshabilitar o eliminar un cliente y cambiar su código, la entidad de GLPI, la carpeta de SharePoint, el grupo de Zabbix o la fuente de los anexos es del Líder y el Administrador.
 - **Logo del cliente:** *Clientes → abrir el cliente* (N2, N3, Líder y Administrador). PNG o JPG hasta 5 MB; se recorta el margen y, si es blanco, se muestra sobre fondo oscuro.
 - **Imagen del boletín:** en el editor del informe; también con Ctrl+V. Se ajusta a 2000 px. Al guardar se borran las que ningún boletín usa.
 - El logo y las imágenes no salen en el Word ni en el PDF del informe ejecutivo.

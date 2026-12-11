@@ -122,6 +122,7 @@ def calcular(db: Session, cliente: Cliente, inicio: date) -> dict:
                       "corta": etiqueta_corta(i, f)} for i, f in periodos],
         "sla": settings.sla_objetivos,
         "mostrar_tiempos": settings.mostrar_tiempos,   # queda fijado al marcar el informe como final
+        "fuente_siem": cliente.fuente_siem,            # igual: el nombre del SIEM en el informe final no cambia
         "servicios": servicios,
         "calculado_en": datetime.now(TZ).isoformat(timespec="minutes"),
     }

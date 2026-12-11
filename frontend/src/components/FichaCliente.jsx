@@ -11,7 +11,11 @@ import { ImagenPrivada, subirImagen } from "./Imagen";
 import { Campo, Confirmar, MsgError } from "./Ui";
 
 const DATOS = { codigo: "", nombre: "", servicio_soc: true, servicio_noc: false, dia_corte: 1, eps_contratados: "",
-  fuentes_licencia: "", glpi_entidad_id: "", sharepoint_carpeta: "", zabbix_grupo: "", activo: true };
+  fuentes_licencia: "", fuente_siem: "FORTISIEM", glpi_entidad_id: "", sharepoint_carpeta: "", zabbix_grupo: "", activo: true };
+/** SIEM del que se exportan los anexos del informe. */
+export const FUENTES_SIEM = { FORTISIEM: "FortiSIEM", WAZUH: "Wazuh", SECURONIX: "Securonix" };
+const AYUDA_SIEM = { FORTISIEM: "los anexos se exportan de FortiSIEM", WAZUH: "los anexos se exportan de Wazuh (tablas en CSV)",
+  SECURONIX: "aún no se leen sus archivos: se usa el formato general" };
 const CONTRATO = { numero: "", inicio: "", fin: "", pmo_nombre: "", pmo_correo: "", pmo_telefono: "" };
 const CORREOS = { dominios: "", para: "", cc: "" };
 const EXT = ".pdf,.docx,.xlsx,.png,.jpg,.jpeg";
@@ -339,6 +343,8 @@ export function FichaCliente({ cliente, admin, edita, verContrato, onCerrar, onC
                 {edita && (
                   <Tarjeta titulo="Conexiones" nota={ca && "Las cambia el Líder SOC o el Administrador"}>
                     <div className="grid g2">
+                      <Campo etiqueta="Fuente de los anexos del informe" ayuda={AYUDA_SIEM[f.fuente_siem]} className="span-todo">
+                        <select value={f.fuente_siem} onChange={set("fuente_siem")} disabled={ca}>{Object.entries(FUENTES_SIEM).map(([k, t]) => <option key={k} value={k}>{t}</option>)}</select></Campo>
                       <Campo etiqueta="ID de entidad en GLPI"><input type="number" value={f.glpi_entidad_id} onChange={set("glpi_entidad_id")} placeholder="sin asignar" disabled={ca} /></Campo>
                       <Campo etiqueta="Carpeta en SharePoint" ayuda="vacío = el código"><input value={f.sharepoint_carpeta} onChange={set("sharepoint_carpeta")} maxLength={80} placeholder={f.codigo || "código"} disabled={ca} /></Campo>
                       <Campo etiqueta="Grupo de hosts en Zabbix" ayuda="vacío = sin Zabbix" className="span-todo"><input value={f.zabbix_grupo} onChange={set("zabbix_grupo")} maxLength={200} disabled={ca} /></Campo>

@@ -54,6 +54,7 @@ MSYS_NO_PATHCONV=1 prueba e2e_sp_envio "$(w "$D/plataforma-soc/datos/sharepoint"
 MSYS_NO_PATHCONV=1 prueba e2e_bitacora "$(w "$D/plataforma-soc/datos/sharepoint")"   # bitácora Excel de respaldo: formato, importación y envío
 prueba e2e_zabbix                                # Zabbix por API (simulador), VPN y anexo Excel del informe
 prueba e2e_anexos_fsm                            # disponibilidad del SIEM (fuentes) y EPS del periodo en una columna
+prueba e2e_wazuh                                 # fuente de los anexos por cliente y tablas de Wazuh
 MSYS_NO_PATHCONV=1 prueba e2e_glpi_entidades     # script que crea en GLPI una entidad por cliente
 prueba e2e_seguridad                             # límite de ingreso, cabeceras y API sin root: va al final (bloquea la IP)
 docker restart soc-prueba-api-1 >/dev/null        # borra los bloqueos de ingreso en memoria

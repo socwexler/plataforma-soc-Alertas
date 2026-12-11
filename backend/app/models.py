@@ -17,6 +17,8 @@ REVISIONES = ("PENDIENTE", "REVISADO", "OBSERVADO")
 SERVICIOS = ("SOC", "NOC")
 CRITICIDADES = ("Crítica", "Alta", "Media", "Baja")
 ESTADOS = ("SIN_RETRO", "CON_RETRO", "CERRADO")
+# De dónde salen los anexos del informe de cada cliente
+FUENTES_SIEM = {"FORTISIEM": "FortiSIEM", "WAZUH": "Wazuh", "SECURONIX": "Securonix"}
 TIPOS_DOC_CONTRATO = ("CONTRATO", "OTROSI", "PRORROGA", "ACTA", "OTRO")
 
 
@@ -42,7 +44,8 @@ class Usuario(Base):
 class Cliente(Base):
     __tablename__ = "clientes"
     __table_args__ = (CheckConstraint("contrato_fin IS NULL OR contrato_inicio IS NULL OR contrato_fin >= contrato_inicio",
-                                      name="ck_cliente_contrato_fechas"),)
+                                      name="ck_cliente_contrato_fechas"),
+                      CheckConstraint(_in("fuente_siem", tuple(FUENTES_SIEM)), name="ck_cliente_fuente_siem"))
 
     id: Mapped[int] = mapped_column(primary_key=True)
     codigo: Mapped[str] = mapped_column(String(20), unique=True)
@@ -54,6 +57,8 @@ class Cliente(Base):
     eps_contratados: Mapped[int | None] = mapped_column(Integer)
     fuentes_licencia: Mapped[int | None] = mapped_column(Integer)
     glpi_entidad_id: Mapped[int | None] = mapped_column(Integer)
+    # SIEM del que se exportan los anexos del informe: define cómo se leen y cómo se nombra en los textos
+    fuente_siem: Mapped[str] = mapped_column(String(20), default="FORTISIEM", server_default="FORTISIEM")
     # Subcarpeta del cliente en SharePoint (anexos del informe); vacío = el código
     sharepoint_carpeta: Mapped[str | None] = mapped_column(String(80))
     # Grupo de hosts del cliente en Zabbix (datos NOC del informe: zabbix.py); vacío = sin Zabbix
@@ -85,6 +90,10 @@ class Cliente(Base):
     @property
     def tiene_logo(self) -> bool:
         return self.logo_mime is not None
+
+    @property
+    def nombre_siem(self) -> str:
+        return FUENTES_SIEM.get(self.fuente_siem, self.fuente_siem)
 
     @property
     def total_correos(self) -> int:
@@ -370,7 +379,8 @@ class ImagenInforme(Base):
     contenido: Mapped[bytes] = mapped_column(LargeBinary, deferred=True)
 
 
-TIPOS_ANEXO_ARCHIVO = ("eps", "fuentes", "fuentes_noc", "paises_entrantes", "paises_salientes", "puertos", "ips", "vpn")
+TIPOS_ANEXO_ARCHIVO = ("eps", "fuentes", "fuentes_noc", "paises_entrantes", "paises_salientes", "puertos", "ips", "vpn",
+                       "puertos_entrantes", "puertos_salientes")   # Wazuh: un archivo por sentido
 
 
 class AnexoArchivo(Base):
