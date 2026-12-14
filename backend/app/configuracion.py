@@ -112,7 +112,7 @@ GRUPOS: dict[str, dict] = {
     "ia": {"titulo": "Asistente de IA", "url": ("ia_url",), "campos": [
         C("ia_activa", "Activar el asistente de IA", "si_no", ayuda="Además, cada cliente se habilita en su ficha (Conexiones)"),
         C("ia_url", "URL del servicio", "url", ayuda="API de Gemini: https://generativelanguage.googleapis.com/v1beta; Vertex AI: https://aiplatform.googleapis.com/v1/publishers/google"),
-        C("ia_modelo", "Modelo", "texto", ayuda="p. ej. gemini-2.5-flash o gemini-2.5-pro"),
+        C("ia_modelo", "Modelo", "texto", ayuda="p. ej. gemini-3.5-flash-lite (rápido) o gemini-3.5-flash (más lento); Google retira modelos: si «Probar» dice que no existe, use el que indique"),
         C("ia_clave", "Clave de API", "secreto", ayuda="Use un plan de pago o Vertex AI: en el gratuito Google puede usar lo enviado para mejorar sus productos"),
         C("ia_max_diarias", "Máximo de consultas por día", "entero", min=1, max=10000, ayuda="entre todos los usuarios; controla el costo"),
     ]},

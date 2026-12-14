@@ -185,7 +185,7 @@ def llamar(sistema: str, texto: str, esquema: dict, temperatura: float = 0.2) ->
         if r.status_code in (401, 403) or "api key" in msg.lower():
             raise ErrorIA("El servicio de IA rechazó la clave o el permiso: revise Configuración → Asistente de IA")
         if r.status_code == 404:
-            raise ErrorIA(f"El servicio de IA no encontró el modelo «{settings.ia_modelo}»: revise el nombre en la configuración")
+            raise ErrorIA(f"El servicio de IA no encontró el modelo «{settings.ia_modelo}»: revise el nombre en la configuración" + (f". Google dice: {msg}" if msg else ""))
         raise ErrorIA(f"El servicio de IA respondió {r.status_code}" + (f": {msg}" if msg else ""))
     uso = j.get("usageMetadata") or {}
     medida["tokens_entrada"] = uso.get("promptTokenCount")

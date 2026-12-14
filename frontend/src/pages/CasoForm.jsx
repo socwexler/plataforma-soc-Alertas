@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { api } from "../api";
 import { CampoDescripcion, imagenesPegadas, peso, subirAdjuntos, TIPOS } from "../components/Adjuntos";
@@ -44,6 +44,8 @@ export default function CasoForm() {
   const { puede, usuario } = useAuth();
   const [reporteOriginal, setReporteOriginal] = useState(null);   // {texto del campo, ISO guardado}
   const ia = useIA();
+  const [cargada, setCargada] = useState(null);   // plantilla recién cargada: {nombre, antes} para poder deshacer
+  const guia = useRef("");                         // guía de análisis que puso la última plantilla
   const [iaUso, setIaUso] = useState(null);       // consulta al asistente de IA (se asocia al caso al guardar, para medir)
   const [iaUsados, setIaUsados] = useState([]);   // campos que se tomaron de la sugerencia
   const [archivos, setArchivos] = useState([]);  // [{archivo, tipo, descripcion}] se suben después de crear el caso
@@ -103,23 +105,25 @@ export default function CasoForm() {
     return () => clearTimeout(t);
   }, [f.cliente_id, f.alerta, editando]);
 
+  // Al elegir el caso de uso se carga su plantilla sin preguntar (decisión del usuario, 2026-12-14). El análisis que
+  // escribió el analista se conserva; lo demás que se reemplace se puede recuperar con «Deshacer».
   const elegirCasoUso = async (o) => {
     const cu = await api(`/casos-uso/${o.id}`);
-    const tieneTexto = f.resumen_ejecutivo || f.acciones_recomendadas;
-    const reemplazar = !tieneTexto || window.confirm("¿Reemplazar el resumen ejecutivo y las acciones recomendadas con la plantilla del caso de uso?");
-    setF((x) => ({
-      ...x,
-      caso_uso_id: cu.id,
-      alerta: cu.nombre,
-      criticidad: cu.criticidad || x.criticidad,
-      tecnica: cu.tecnica || x.tecnica,
-      tactica_id: cu.tactica_id || x.tactica_id,
-      ...(reemplazar ? {
-        resumen_ejecutivo: cu.resumen_ejecutivo || x.resumen_ejecutivo,
-        acciones_recomendadas: cu.acciones_recomendadas || x.acciones_recomendadas,
-        analisis: x.analisis || cu.guia_analisis || "",
-      } : {}),
-    }));
+    const antes = { criticidad: f.criticidad, tecnica: f.tecnica, tactica_id: f.tactica_id,
+      resumen_ejecutivo: f.resumen_ejecutivo, acciones_recomendadas: f.acciones_recomendadas, analisis: f.analisis };
+    const propio = f.analisis && f.analisis !== guia.current;
+    const nuevo = {
+      criticidad: cu.criticidad || f.criticidad,
+      tecnica: cu.tecnica || f.tecnica,
+      tactica_id: cu.tactica_id || f.tactica_id,
+      resumen_ejecutivo: cu.resumen_ejecutivo || f.resumen_ejecutivo,
+      acciones_recomendadas: cu.acciones_recomendadas || f.acciones_recomendadas,
+      analisis: propio ? f.analisis : (cu.guia_analisis || ""),
+    };
+    guia.current = propio ? guia.current : (cu.guia_analisis || "");
+    setF((x) => ({ ...x, caso_uso_id: cu.id, alerta: cu.nombre, ...nuevo }));
+    const perdido = ["resumen_ejecutivo", "acciones_recomendadas", "analisis"].some((k) => antes[k] && antes[k] !== nuevo[k]);
+    setCargada({ nombre: cu.nombre, antes: perdido ? antes : null, plantilla: !!(cu.resumen_ejecutivo || cu.acciones_recomendadas || cu.guia_analisis) });
   };
 
   // Si el título de la alerta es un caso de uso de la base de conocimiento, se propone con su plantilla
@@ -248,6 +252,16 @@ export default function CasoForm() {
               <Campo etiqueta="Alerta detectada" ayuda="texto libre">
                 <input value={f.alerta} onChange={set("alerta")} required maxLength={300} />
               </Campo>
+            )}
+            {cargada && !alertaLibre && (
+              <div className="alerta ok" style={{ margin: "8px 0 0", display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
+                <span style={{ flex: 1, minWidth: 200 }}>
+                  {cargada.plantilla ? <>Se cargó la plantilla de «{cargada.nombre}».</> : <>«{cargada.nombre}» no tiene plantilla: se tomaron su criticidad, táctica y técnica.</>}
+                  {ia?.activo && clienteSel?.ia_activa && !editando && <> Si quiere otro análisis, use «✦ Sugerir análisis» más abajo.</>}
+                </span>
+                {cargada.antes && <button type="button" className="btn chico" onClick={() => { setF((x) => ({ ...x, ...cargada.antes })); setCargada(null); }}>Deshacer</button>}
+                <button type="button" className="btn chico" aria-label="Cerrar aviso" onClick={() => setCargada(null)}>✕</button>
+              </div>
             )}
             <label className="check" style={{ marginTop: 8 }}>
               <input type="checkbox" checked={alertaLibre} onChange={(e) => setAlertaLibre(e.target.checked)} />

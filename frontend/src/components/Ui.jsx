@@ -93,6 +93,7 @@ export function Combo({ opciones, valor, onCambio, placeholder, render, max = 40
   const [texto, setTexto] = useState("");
   const [activo, setActivo] = useState(0);
   const caja = useRef(null);
+  const entrada = useRef(null);
   const sel = opciones.find((o) => o.id === valor);
 
   useEffect(() => {
@@ -107,11 +108,13 @@ export function Combo({ opciones, valor, onCambio, placeholder, render, max = 40
     return r.slice(0, max);
   }, [texto, opciones, max]);
 
-  const elegir = (o) => { onCambio(o); setAbierto(false); setTexto(""); };
+  // Al elegir se suelta el foco: si no, al volver de otra ventana la lista se reabre sola y tapa lo que está debajo.
+  const elegir = (o) => { onCambio(o); setAbierto(false); setTexto(""); entrada.current?.blur(); };
 
   return (
     <div className="combo" ref={caja}>
       <input
+        ref={entrada}
         value={abierto ? texto : sel?.nombre || ""}
         placeholder={placeholder}
         onFocus={() => { setAbierto(true); setActivo(0); }}

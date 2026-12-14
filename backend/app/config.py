@@ -114,7 +114,7 @@ class Settings(BaseSettings):
     # Asistente de IA (ia.py): Gemini por API. Solo se usa con los clientes habilitados en su ficha y con datos anonimizados
     ia_activa: bool = False
     ia_url: str = "https://generativelanguage.googleapis.com/v1beta"   # o el de Vertex AI
-    ia_modelo: str = "gemini-2.5-flash"
+    ia_modelo: str = "gemini-3.5-flash-lite"
     ia_clave: str | None = None
     ia_max_diarias: int = 300                      # consultas por día entre todos los usuarios (control de costo)
 
