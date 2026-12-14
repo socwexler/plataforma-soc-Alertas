@@ -3,6 +3,7 @@ import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom"
 import { api } from "../api";
 import { CampoDescripcion, imagenesPegadas, peso, subirAdjuntos, TIPOS } from "../components/Adjuntos";
 import { Campo, Combo, Crit, MsgError } from "../components/Ui";
+import { SugerenciaCaso, useIA } from "../components/AsistenteIA";
 import { useAuth } from "../auth";
 import { aInputLocal, clave, CRITICIDADES, deInputLocal, duracion, ESTADOS, fechaHora, infoGlpi } from "../util";
 
@@ -42,6 +43,9 @@ export default function CasoForm() {
   const [original, setOriginal] = useState(null);
   const { puede, usuario } = useAuth();
   const [reporteOriginal, setReporteOriginal] = useState(null);   // {texto del campo, ISO guardado}
+  const ia = useIA();
+  const [iaUso, setIaUso] = useState(null);       // consulta al asistente de IA (se asocia al caso al guardar, para medir)
+  const [iaUsados, setIaUsados] = useState([]);   // campos que se tomaron de la sugerencia
   const [archivos, setArchivos] = useState([]);  // [{archivo, tipo, descripcion}] se suben después de crear el caso
   const agregar = (lista, tipo) => {
     const nuevos = [...lista].map((archivo) => ({ archivo, tipo, descripcion: "" }));  // copia: al limpiar el <input> la lista se vacía
@@ -154,6 +158,7 @@ export default function CasoForm() {
       const r = editando
         ? await api(`/casos/${id}`, { metodo: "PUT", datos })
         : await api("/casos", { metodo: "POST", datos, params: alerta ? { alerta_id: alerta.id } : {} });
+      if (!editando && iaUso) await api(`/ia/usos/${iaUso}/caso`, { metodo: "POST", datos: { caso_id: r.id, campos: iaUsados } }).catch(() => {});
       // El caso ya quedó guardado: si un archivo falla, se informa en el detalle y se puede volver a subir
       const fallas = [];
       for (const x of archivos) {
@@ -294,6 +299,15 @@ export default function CasoForm() {
           </Campo>
         </div>
       </div>
+
+      {!editando && ia?.activo && clienteSel?.ia_activa && (
+        <SugerenciaCaso listo={!!f.cliente_id && f.alerta.trim().length >= 3} tacticas={tacticas} usados={iaUsados}
+          onConsulta={(u) => { setIaUso(u); setIaUsados([]); }}
+          pedido={() => ({ cliente_id: Number(f.cliente_id), servicio: f.servicio, alerta: f.alerta, caso_uso_id: alertaLibre ? null : f.caso_uso_id,
+            alerta_id: alerta?.id ?? null, log_evento: f.log_evento || null, analisis: f.analisis || null, reporting_ip: f.reporting_ip || null,
+            geolocalizacion: f.geolocalizacion || null })}
+          onUsar={(k, v) => { setF((x) => ({ ...x, [k]: v })); setIaUsados((u) => [...new Set([...u, k])]); }} />
+      )}
 
       <div className="panel">
         <h2>3. Comunicación al cliente</h2>

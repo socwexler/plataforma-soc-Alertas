@@ -60,6 +60,7 @@ class ClienteIn(BaseModel):
     fuentes_licencia: int | None = None
     glpi_entidad_id: int | None = None
     fuente_siem: FuenteSiem = "FORTISIEM"
+    ia_activa: bool = False
     sharepoint_carpeta: str | None = Field(default=None, max_length=80, pattern=r"^[^/\\:*?\"<>|\x00-\x1f]*$")
     zabbix_grupo: str | None = Field(default=None, max_length=200)
     activo: bool = True

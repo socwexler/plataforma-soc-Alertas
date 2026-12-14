@@ -280,7 +280,7 @@ const CREADO = "Caso registrado correctamente.";
             {c.seguimientos.length === 0 && <p className="tenue">Sin comentarios.</p>}
             {c.seguimientos.map((s) => (
               <div key={s.id} className={`seguimiento tipo-${s.tipo}`}>
-                <div className="meta">{s.autor_nombre} · {fechaHora(s.creado_en)}{s.tipo === "cliente" && " · respuesta del cliente"}{s.tipo === "glpi" && " · GLPI"}{s.tipo === "revision" && " · revisión"}{s.tipo === "correo" && " · correo"}{s.tipo === "adjunto" && " · archivos"}{s.tipo === "anulacion" && " · anulación"}</div>
+                <div className="meta">{s.autor_nombre} · {fechaHora(s.creado_en)}{s.tipo === "cliente" && " · respuesta del cliente"}{s.tipo === "glpi" && " · GLPI"}{s.tipo === "revision" && " · revisión"}{s.tipo === "correo" && " · correo"}{s.tipo === "adjunto" && " · archivos"}{s.tipo === "anulacion" && " · anulación"}{s.tipo === "ia" && " · asistente de IA"}</div>
                 <div className="pre">{s.comentario}</div>
                 {c.adjuntos.filter((a) => a.seguimiento_id === s.id).map((a) => (
                   <div key={a.id}><button className="enlace" onClick={() => descargar(c.id, a).catch(setError)}>{a.nombre}</button> <span className="tenue">{peso(a.tamano)}</span></div>

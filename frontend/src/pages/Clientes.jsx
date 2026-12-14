@@ -57,6 +57,7 @@ function Configuracion({ c }) {
       <Marca ok title="Fuente de los anexos del informe">{FUENTES_SIEM[c.fuente_siem] || c.fuente_siem}</Marca>
       <Marca ok={c.total_correos > 0} title="Destinatarios del correo de alerta">{c.total_correos ? `${c.total_correos} correo${c.total_correos > 1 ? "s" : ""}` : "Sin correos"}</Marca>
       <Marca ok={c.glpi_entidad_id != null} title={c.glpi_entidad_id != null ? `Entidad ${c.glpi_entidad_id}` : "Sin entidad de GLPI"}>{c.glpi_entidad_id != null ? `GLPI ${c.glpi_entidad_id}` : "Sin GLPI"}</Marca>
+      {c.ia_activa && <Marca ok title="Asistente de IA habilitado">IA</Marca>}
       {c.zabbix_grupo && <Marca ok title={`Grupo «${c.zabbix_grupo}»`}>Zabbix{n != null && ` · ${n} portal${n === 1 ? "" : "es"}`}</Marca>}
     </span>
   );

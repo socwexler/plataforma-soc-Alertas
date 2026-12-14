@@ -59,6 +59,8 @@ class Cliente(Base):
     glpi_entidad_id: Mapped[int | None] = mapped_column(Integer)
     # SIEM del que se exportan los anexos del informe: define cómo se leen y cómo se nombra en los textos
     fuente_siem: Mapped[str] = mapped_column(String(20), default="FORTISIEM", server_default="FORTISIEM")
+    # Sus datos pueden ir al asistente de IA (anonimizados). Decisión por cliente: por defecto no
+    ia_activa: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     # Subcarpeta del cliente en SharePoint (anexos del informe); vacío = el código
     sharepoint_carpeta: Mapped[str | None] = mapped_column(String(80))
     # Grupo de hosts del cliente en Zabbix (datos NOC del informe: zabbix.py); vacío = sin Zabbix
@@ -419,6 +421,38 @@ class BitacoraRespaldo(Base):
     intento_en: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     ruta: Mapped[str | None] = mapped_column(String(600))           # dónde quedó en SharePoint
     error: Mapped[str | None] = mapped_column(Text)                  # último intento fallido
+
+
+TIPOS_IA = ("INFORME", "CASO")
+
+
+class IaUso(Base):
+    """Cada consulta al asistente de IA (ia.py): quién, para qué, cuánto tardó y costó, qué propuso y qué se usó.
+    No guarda la clave ni el texto que se envió (iba anonimizado); la sugerencia se guarda ya con los datos reales."""
+    __tablename__ = "ia_usos"
+    __table_args__ = (CheckConstraint(_in("tipo", TIPOS_IA), name="ck_ia_uso_tipo"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    creado_en: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), index=True)
+    usuario_id: Mapped[int | None] = mapped_column(ForeignKey("usuarios.id"))
+    usuario: Mapped[str] = mapped_column(String(120))
+    tipo: Mapped[str] = mapped_column(String(10))
+    cliente_id: Mapped[int] = mapped_column(ForeignKey("clientes.id"))
+    informe_id: Mapped[int | None] = mapped_column(ForeignKey("informes.id", ondelete="SET NULL"))
+    caso_id: Mapped[int | None] = mapped_column(ForeignKey("casos.id", ondelete="SET NULL"))
+    modelo: Mapped[str] = mapped_column(String(80))
+    ok: Mapped[bool] = mapped_column(Boolean)
+    error: Mapped[str | None] = mapped_column(Text)
+    ms: Mapped[int] = mapped_column(Integer)
+    tokens_entrada: Mapped[int | None] = mapped_column(Integer)
+    tokens_salida: Mapped[int | None] = mapped_column(Integer)
+    ocultos: Mapped[dict] = mapped_column(JSONB, default=dict, server_default="{}")     # {"IP": 3, "USUARIO": 1…}
+    sugerencia: Mapped[dict | None] = mapped_column(JSONB(none_as_null=True))
+    # INFORME: {"claves": [...]}; CASO: campos usados y cuánto se parece lo guardado a lo propuesto (medición)
+    usado: Mapped[dict | None] = mapped_column(JSONB(none_as_null=True))
+    usado_en: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    cliente: Mapped[Cliente] = relationship(lazy="joined")
 
 
 class Configuracion(Base):

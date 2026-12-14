@@ -166,6 +166,20 @@ GLPI_USER_TOKEN=user
 
 La entidad 999 simula un error de permisos.
 
+## Asistente de IA (Gemini)
+
+Propone; nunca guarda ni envía nada por su cuenta (0023). Se configura en *Configuración → Asistente de IA* (Líder y Administrador): activar, URL del servicio (API de Gemini o Vertex AI), modelo, clave de API (cifrada, solo la usa el servidor, nunca se devuelve ni se registra) y máximo de consultas por día. **Probar Gemini** hace una consulta mínima.
+
+**Antes de activarlo:** enviar datos de un cliente a Google debe estar aprobado (Ley 1581 y contratos). Use un plan de pago de la API de Gemini o Vertex AI: en el gratuito, Google puede usar lo enviado para mejorar sus productos.
+
+- **Por cliente:** ningún cliente queda habilitado; el Líder lo habilita en *Clientes → abrir el cliente → Conexiones → Asistente de IA*. Sin eso, no se envía nada.
+- **Anonimizado:** antes de enviar se cambian por marcas las IP (v4 y v6), correos, URL, dominios, usuarios (`Usuario: x`, `DOMINIO\usuario`), equipos (`Host: x`), MAC y el nombre, código, carpeta y grupo de Zabbix del cliente (`[IP_1]`, `[USUARIO_2]`, `[CLIENTE]`). La respuesta vuelve con los datos reales. Cada consulta muestra qué se ocultó. Es un filtro por patrones: un dato escrito de otra forma puede pasar.
+- **Textos del informe** (sección 6 del editor, *Mejorar con IA*; N2 o superior): con las cifras ya calculadas y los borradores, propone una redacción para cada texto (sin objetivo ni alcance). Las cifras no las cambia la IA: si escribe una que no está en los datos, se avisa. *Usar este texto* lo pone en el editor; falta guardar. No funciona con el informe final.
+- **Análisis del N1** (al registrar un caso o reportar una alerta, *Sugerir análisis*): con la alerta, el ticket del SIEM, el log, lo que lleva escrito el analista, el caso de uso de la base de conocimiento y los 5 casos anteriores del mismo cliente con esa alerta, propone criticidad, táctica MITRE, técnica, análisis (formato del SOC), resumen, acciones, la confianza y qué verificar. Cada campo se usa por separado. Una criticidad o táctica fuera del catálogo se descarta. Si se usó algo, el caso lo dice en su historial.
+- **Prompt injection:** el texto del SIEM puede traer instrucciones de un atacante. Va marcado como datos, la IA no tiene acceso a nada y su respuesta solo se muestra como sugerencia.
+- **Medición** (*Configuración → Asistente de IA → Uso y aciertos*): consultas, errores, tokens, tiempo; textos del informe propuestos y usados; en los casos, cuántas veces la criticidad y la táctica guardadas coinciden con las sugeridas y cuánto se parece el texto guardado al propuesto. Cada consulta queda también en el registro de cambios.
+- Probado con un simulador de Gemini (`pruebas/simuladores.py`), no con Gemini real.
+
 ## Hora de reporte al cliente
 
 Es **automática**: la pone el servidor al guardar el caso, en hora de Colombia, y el analista no la escribe. La fecha de bitácora sale de esa hora. Al editar se conserva; solo un N2 o superior puede corregirla, y la corrección queda en el seguimiento con la hora anterior y la nueva. La hora del evento no puede ser posterior a la del reporte. Todas las fechas de la pantalla se muestran y se escriben en hora de Colombia, aunque el equipo tenga otra zona horaria. Los casos importados conservan las horas de la bitácora.
@@ -433,6 +447,7 @@ Menú *Configuración* (Líder SOC y Administrador). Lo guardado allí reemplaza
 - **Avisos internos:** correo SMTP **solo al dominio propio** para casos por revisar (agrupados), devueltos (al analista), fallas de GLPI y alertas de GLPI que superan su SLA sin que nadie las tome. Llevan número, cliente, alerta y criticidad. Si el correo falla, el caso se guarda igual y se reintenta hasta 6 veces; a las 24 horas se descarta.
 - **SharePoint:** origen de los anexos del informe (carpeta sincronizada o Microsoft Graph) y prueba. La pestaña trae una guía «Cómo activarlo» que marca los pasos ya listos, con la línea del `.env`, la solicitud para TI lista para copiar y lo que el equipo debe hacer cada mes.
 - **GLPI** y **FortiSIEM:** conexión y prueba. En GLPI también se activa la bandeja *Alertas por tratar* y sus criterios. De FortiSIEM solo se prueba; los anexos se cargan por archivo.
+- **Asistente de IA:** Gemini (activar, URL, modelo, clave, máximo diario), prueba y medición de uso y aciertos. Ver *Asistente de IA (Gemini)*.
 - **Otras APIs:** registro y prueba de conexiones; usarlas requiere desarrollo.
 - **Claves de acceso:** para que otro sistema consulte `GET /api/externo/casos` y `/api/externo/resumen` con la cabecera `X-Api-Key`. Solo lectura, con vencimiento, por cliente si se quiere y revocables. No entregan análisis ni registros.
 

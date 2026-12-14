@@ -1,4 +1,4 @@
-"""Simuladores para las pruebas de configuración (solo biblioteca estándar): GLPI, FortiSIEM, API genérica y SMTP.
+"""Simuladores para las pruebas de configuración (solo biblioteca estándar): GLPI, FortiSIEM, API genérica, SMTP y Gemini.
 
 Corre en un contenedor aparte de la red de soc-prueba. HTTP en 9000 y SMTP en 2525. GET /_ver devuelve lo recibido.
 """
@@ -178,6 +178,37 @@ def zabbix(cuerpo: bytes, cab) -> tuple[int, dict]:
     return err("Method not found.", m)
 
 
+def gemini(ruta: str, cuerpo: bytes, cab) -> tuple[int, dict]:
+    """Responde con el esquema pedido. Devuelve las marcas que encuentra ([IP_1], [USUARIO_1]) para probar que se restituyen.
+    En el texto: FORZAR_429 = límite de cuota; FORZAR_SEGURIDAD = filtro de contenido; FORZAR_INVALIDO = valores fuera del esquema."""
+    if cab.get("x-goog-api-key") != "gem-bueno":
+        return 400, {"error": {"code": 400, "message": "API key not valid. Please pass a valid API key.", "status": "INVALID_ARGUMENT"}}
+    if "modelo-inexistente" in ruta:
+        return 404, {"error": {"code": 404, "message": "models/modelo-inexistente is not found", "status": "NOT_FOUND"}}
+    d = json.loads(cuerpo)
+    texto = d["contents"][0]["parts"][0]["text"]
+    props = d["generationConfig"]["responseSchema"]["properties"]
+    if "FORZAR_429" in texto:
+        return 429, {"error": {"code": 429, "message": "Resource has been exhausted", "status": "RESOURCE_EXHAUSTED"}}
+    fin = "SAFETY" if "FORZAR_SEGURIDAD" in texto else "STOP"
+    import re as _re
+    ip = (_re.search(r"\[IP_\d+\]", texto) or [None])[0] or "N/A"
+    us = (_re.search(r"\[USUARIO_\d+\]", texto) or [None])[0] or "N/A"
+    if "textos" in props:
+        claves = props["textos"]["required"]
+        r = {"textos": {k: f"Texto mejorado de {k} para [CLIENTE]." + (" Se registraron 99999 eventos." if i == 0 else "") for i, k in enumerate(claves)}}
+    elif "criticidad" in props:
+        malo = "FORZAR_INVALIDO" in texto
+        r = {"criticidad": "Urgente" if malo else "Alta", "tactica_id": "TA9999" if malo else "TA0006", "tecnica": "Brute Force (T1110)",
+             "analisis": f"DETALLES DEL EVENTO\n\nUSUARIO: {us}\nIP ORIGEN: {ip}\nIP DESTINO: N/A\nACCIÓN: N/A\n\nSe evidenció actividad sospechosa desde {ip} contra [CLIENTE].",
+             "resumen_ejecutivo": f"Se detectaron intentos de acceso con la cuenta {us}.", "acciones_recomendadas": f"Bloquear {ip}\nRestablecer la contraseña de {us}",
+             "justificacion": "Varios intentos fallidos seguidos.", "confianza": "Media", "datos_faltantes": "Confirmar si el usuario reconoce los accesos."}
+    else:
+        r = {"ok": "sí"}
+    return 200, {"candidates": [{"content": {"role": "model", "parts": [{"text": json.dumps(r, ensure_ascii=False)}]}, "finishReason": fin}],
+                 "usageMetadata": {"promptTokenCount": len(texto) // 4, "candidatesTokenCount": 150, "totalTokenCount": len(texto) // 4 + 150}}
+
+
 class Web(BaseHTTPRequestHandler):
     def _r(self, codigo, cuerpo=b"{}", tipo="application/json", extra=()):
         self.send_response(codigo)
@@ -215,6 +246,10 @@ class Web(BaseHTTPRequestHandler):
                 return self._r(409, b'{"error": {"code": "nameAlreadyExists"}}')
             CARPETAS_SP.add(nueva)
             return self._r(201, json.dumps({"name": nueva, "folder": {}}).encode())
+        if ":generateContent" in self.path:     # Gemini (asistente de IA)
+            PETICIONES[-1]["clave"] = self.headers.get("x-goog-api-key")
+            codigo, r = gemini(self.path, cuerpo, self.headers)
+            return self._r(codigo, json.dumps(r).encode())
         if self.path.endswith("/changeActiveEntities"):
             return self._r(200, b"true")
         if self.path.endswith("/Entity"):

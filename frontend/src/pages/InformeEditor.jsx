@@ -5,6 +5,7 @@ import { useAuth } from "../auth";
 import { imagenesPegadas } from "../components/Adjuntos";
 import { ImagenPrivada, subirImagen } from "../components/Imagen";
 import TraerSharePoint from "../components/SharePoint";
+import { PropuestaInforme } from "../components/AsistenteIA";
 import { Campo, MsgError } from "../components/Ui";
 import { AlertaAvatar } from "../components/Avatar";
 import { duracion, fechaHora, num } from "../util";
@@ -346,6 +347,9 @@ export default function InformeEditor() {
             <p className="tenue" style={{ margin: "4px 0 0" }}>Redactados automáticamente con los datos; revíselos y ajústelos antes de generar. Separe párrafos con una línea en blanco.</p></div>
           {editable && <button className="btn chico" disabled={!!ocupado} onClick={() => regenerar(null)}>Regenerar todos</button>}
         </div>
+        {editable && inf.ia?.activo && (inf.ia.cliente
+          ? <PropuestaInforme id={id} etiquetas={inf.claves_textos} actuales={f.textos} onUsar={cambiarTexto} />
+          : <p className="tenue" style={{ marginTop: 0 }}>El asistente de IA no está habilitado para {inf.cliente.codigo} (ficha del cliente → Conexiones).</p>)}
         <div className="grid">
           {clavesVisibles.map(([k, etiqueta]) => (
             <Campo key={k} etiqueta={<span className="acciones" style={{ justifyContent: "space-between", width: "100%" }}>{etiqueta}

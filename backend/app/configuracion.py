@@ -109,6 +109,13 @@ GRUPOS: dict[str, dict] = {
         C("zabbix_portales_texto", "Texto de los disparadores de portales web", "texto",
           ayuda="la disponibilidad de cada portal se calcula con los disparadores cuyo nombre contiene este texto"),
     ]},
+    "ia": {"titulo": "Asistente de IA", "url": ("ia_url",), "campos": [
+        C("ia_activa", "Activar el asistente de IA", "si_no", ayuda="Además, cada cliente se habilita en su ficha (Conexiones)"),
+        C("ia_url", "URL del servicio", "url", ayuda="API de Gemini: https://generativelanguage.googleapis.com/v1beta; Vertex AI: https://aiplatform.googleapis.com/v1/publishers/google"),
+        C("ia_modelo", "Modelo", "texto", ayuda="p. ej. gemini-2.5-flash o gemini-2.5-pro"),
+        C("ia_clave", "Clave de API", "secreto", ayuda="Use un plan de pago o Vertex AI: en el gratuito Google puede usar lo enviado para mejorar sus productos"),
+        C("ia_max_diarias", "Máximo de consultas por día", "entero", min=1, max=10000, ayuda="entre todos los usuarios; controla el costo"),
+    ]},
     "sharepoint": {"titulo": "SharePoint (anexos del informe y bitácora de respaldo)",
                    "url": ("sharepoint_login_url", "sharepoint_graph_url", "sharepoint_tenant", "sharepoint_cliente_id"), "campos": [
         C("sharepoint_modo", "Origen", "opcion", opciones=["no", "carpeta", "graph"],

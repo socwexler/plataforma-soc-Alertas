@@ -12,7 +12,7 @@ from sqlalchemy import delete, select
 from sqlalchemy.orm import Session, undefer
 from sqlalchemy.orm.attributes import flag_modified
 
-from .. import adjuntos, imagenes, sharepoint, zabbix
+from .. import adjuntos, ia, imagenes, sharepoint, zabbix
 from ..auditoria import registrar
 from ..config import settings
 from ..db import get_db
@@ -61,6 +61,7 @@ def _detalle(db: Session, inf: Informe) -> dict:
         **_resumen(inf),
         "sharepoint": sharepoint.activo(),
         "fuente_siem": {"codigo": inf.cliente.fuente_siem, "nombre": inf.cliente.nombre_siem},
+        "ia": {"activo": ia.activo(), "cliente": inf.cliente.ia_activa},
         "zabbix": {"activo": zabbix.activo(), "grupo": inf.cliente.zabbix_grupo, **(an.get("zabbix") or {})},
         "eps_promedio": inf.eps_promedio, "fuentes_integradas": inf.fuentes_integradas,
         "boletines_enviados": inf.boletines_enviados, "boletines": inf.boletines or [], "actividades": inf.actividades or [],

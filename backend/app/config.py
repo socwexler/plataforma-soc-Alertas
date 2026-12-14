@@ -111,6 +111,12 @@ class Settings(BaseSettings):
     # Bitácora Excel de respaldo (bitacora.py): carpeta dentro de la base (se crea si falta) y cada cuánto se revisa (0 = no)
     sharepoint_carpeta_bitacora: str = "Bitacora plataforma SOC"
     bitacora_respaldo_minutos: int = 10
+    # Asistente de IA (ia.py): Gemini por API. Solo se usa con los clientes habilitados en su ficha y con datos anonimizados
+    ia_activa: bool = False
+    ia_url: str = "https://generativelanguage.googleapis.com/v1beta"   # o el de Vertex AI
+    ia_modelo: str = "gemini-2.5-flash"
+    ia_clave: str | None = None
+    ia_max_diarias: int = 300                      # consultas por día entre todos los usuarios (control de costo)
 
     @property
     def sla_objetivos(self) -> dict[str, int]:

@@ -444,3 +444,13 @@ tr.click:hover .cliente-nombre b, .cliente-nombre:focus-visible b { color: var(-
   .ficha-estado { order: -1; flex-basis: 100%; justify-content: flex-start; }
   .ficha-estado:empty { display: none; }
 }
+
+/* Asistente de IA */
+.ia-boton { border-color: var(--acento); }
+.ia-caja .ia-pie { font-size: 12px; margin: 8px 0; }
+.ia-propuesta { border: 1px solid var(--borde); border-radius: 10px; padding: 10px 12px; margin-top: 10px; }
+.ia-propuesta.usada { opacity: .75; }
+.ia-cab { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 6px; }
+.ia-texto { white-space: pre-wrap; overflow-wrap: anywhere; }
+.ia-propuesta details { margin-top: 6px; }
+.ia-meta { display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; margin-bottom: 8px; }
