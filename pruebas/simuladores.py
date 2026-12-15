@@ -188,6 +188,11 @@ def gemini(ruta: str, cuerpo: bytes, cab) -> tuple[int, dict]:
     d = json.loads(cuerpo)
     texto = d["contents"][0]["parts"][0]["text"]
     props = d["generationConfig"]["responseSchema"]["properties"]
+    for k, p in props.items():      # como Gemini real: un valor vacío en un enum es un error 400
+        for i, v in enumerate(p.get("enum") or []):
+            if v == "":
+                return 400, {"error": {"code": 400, "status": "INVALID_ARGUMENT", "message":
+                             f"* GenerateContentRequest.generation_config.response_schema.properties[{k}].enum[{i}]: cannot be empty\n"}}
     if "FORZAR_429" in texto:
         return 429, {"error": {"code": 429, "message": "Resource has been exhausted", "status": "RESOURCE_EXHAUSTED"}}
     fin = "SAFETY" if "FORZAR_SEGURIDAD" in texto else "STOP"
@@ -199,7 +204,7 @@ def gemini(ruta: str, cuerpo: bytes, cab) -> tuple[int, dict]:
         r = {"textos": {k: f"Texto mejorado de {k} para [CLIENTE]." + (" Se registraron 99999 eventos." if i == 0 else "") for i, k in enumerate(claves)}}
     elif "criticidad" in props:
         malo = "FORZAR_INVALIDO" in texto
-        r = {"criticidad": "Urgente" if malo else "Alta", "tactica_id": "TA9999" if malo else "TA0006", "tecnica": "Brute Force (T1110)",
+        r = {"criticidad": "Urgente" if malo else "Alta", "tactica_id": "TA9999" if malo else ("NINGUNA" if "FORZAR_NINGUNA" in texto else "TA0006"), "tecnica": "Brute Force (T1110)",
              "analisis": f"DETALLES DEL EVENTO\n\nUSUARIO: {us}\nIP ORIGEN: {ip}\nIP DESTINO: N/A\nACCIÓN: N/A\n\nSe evidenció actividad sospechosa desde {ip} contra [CLIENTE].",
              "resumen_ejecutivo": f"Se detectaron intentos de acceso con la cuenta {us}.", "acciones_recomendadas": f"Bloquear {ip}\nRestablecer la contraseña de {us}",
              "justificacion": "Varios intentos fallidos seguidos.", "confianza": "Media", "datos_faltantes": "Confirmar si el usuario reconoce los accesos."}
