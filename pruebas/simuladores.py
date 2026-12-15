@@ -16,7 +16,9 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 CORREOS: list[dict] = []
 PETICIONES: list[dict] = []
-ESTADO = {"smtp": True, "glpi": True, "ajeno": False, "rechazo": False, "sp_lectura": False}   # sp_lectura: Graph sin rol write   # rechazo: GLPI no acepta pasar a Aprobación (10)
+ESTADO = {"smtp": True, "glpi": True, "ajeno": False, "rechazo": False, "sp_lectura": False,
+          "varios": False, "perder": False}   # varios: un número por ticket (8001…); perder: crea el ticket y responde error una vez
+# sp_lectura: Graph sin rol write   # rechazo: GLPI no acepta pasar a Aprobación (10)
 SP = "/sp"   # carpeta de SharePoint de prueba (la misma que se monta en la plataforma)
 
 
@@ -291,7 +293,15 @@ class Web(BaseHTTPRequestHandler):
                              "tamano": len(arch.get_payload(decode=True))}
             return self._r(201, json.dumps({"id": i, "message": "Document move succeeded."}).encode())
         if self.path.endswith("/Ticket") and ESTADO["glpi"]:
-            PROPIOS[7001] = {"id": 7001, "status": 1, "content": json.loads(cuerpo)["input"]["content"]}
+            e = json.loads(cuerpo)["input"]
+            if ESTADO["varios"]:
+                i = max([8000, *PROPIOS]) + 1
+                PROPIOS[i] = {"id": i, "status": 1, **e}
+                if ESTADO["perder"]:
+                    ESTADO["perder"] = False
+                    return self._r(504, b"<html>gateway timeout</html>")
+                return self._r(201, json.dumps({"id": i, "message": ""}).encode())
+            PROPIOS[7001] = {"id": 7001, "status": 1, "content": e["content"]}
         self._r(400 if not ESTADO["glpi"] else 201, b'["ERROR","falla simulada"]' if not ESTADO["glpi"] else b'{"id": 7001}')
 
     def do_PUT(self):
@@ -394,6 +404,9 @@ class Web(BaseHTTPRequestHandler):
             return self._r(200, json.dumps(ENTIDADES).encode())
         if urlsplit(p).path.endswith("/search/Ticket"):
             q = parse_qs(urlsplit(p).query)
+            if q.get("criteria[0][field]") == ["1"]:      # por el título: los que creó la plataforma
+                filas = [{"1": t["name"], "2": i} for i, t in PROPIOS.items() if q["criteria[0][value]"][0] in t.get("name", "")]
+                return self._r(200, json.dumps({"totalcount": len(filas), "count": len(filas), **({"data": filas} if filas else {})}).encode())
             abiertos = [t for t in sorted(TICKETS) if TICKETS[t]["status"] < 5] if q.get("criteria[0][value]") == ["notold"] else sorted(TICKETS)
             return self._r(200, json.dumps({"totalcount": len(abiertos), "count": len(abiertos), "data": [{"2": t} for t in abiertos]}).encode())
         if "/Ticket/" in p:

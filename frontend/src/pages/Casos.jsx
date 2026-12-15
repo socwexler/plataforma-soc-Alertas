@@ -4,6 +4,7 @@ import { api } from "../api";
 import { useAuth } from "../auth";
 import { Campo, Crit, Estado, MsgError, Paginador, Revision } from "../components/Ui";
 import { Vacio } from "../components/Avatar";
+import EnvioGlpi from "../components/EnvioGlpi";
 import { CRITICIDADES, duracion, ESTADOS, ESTADOS_GLPI, fechaHora, REVISIONES } from "../util";
 
 const FILTROS = ["q", "cliente_id", "analista_id", "servicio", "estado", "criticidad", "tactica_id", "revision", "anulados", "desde", "hasta"];
@@ -18,6 +19,8 @@ export default function Casos() {
   const [error, setError] = useState(null);
   const [cargando, setCargando] = useState(true);
   const [q, setQ] = useState(sp.get("q") || "");
+  const [envio, setEnvio] = useState(false);       // envío masivo a GLPI (solo el administrador)
+  const [version, setVersion] = useState(0);
   const pagina = Number(sp.get("pagina") || 1);
 
   useEffect(() => {
@@ -31,7 +34,7 @@ export default function Casos() {
     FILTROS.forEach((k) => { if (sp.get(k)) params[k] = sp.get(k); });
     setCargando(true);
     api("/casos", { params }).then(setDatos).catch(setError).finally(() => setCargando(false));
-  }, [sp, pagina]);
+  }, [sp, pagina, version]);
 
   const fijar = (k, v) => {
     const n = new URLSearchParams(sp);
@@ -58,8 +61,12 @@ export default function Casos() {
     <>
       <div className="cabecera">
         <div><h1>Casos</h1><p>Bitácora de eventos escalados a los clientes.</p></div>
-        {puede("casos.crear") && <Link className="btn primario" to="/casos/nuevo">+ Registrar caso</Link>}
+        <div className="acciones">
+          {puede("sistema.admin") && <button className="btn" onClick={() => setEnvio(true)}>Enviar casos a GLPI</button>}
+          {puede("casos.crear") && <Link className="btn primario" to="/casos/nuevo">+ Registrar caso</Link>}
+        </div>
       </div>
+      {envio && <EnvioGlpi clientes={cat.clientes} onCerrar={() => setEnvio(false)} onCambio={() => setVersion((v) => v + 1)} />}
       <MsgError e={error} />
       <div className="panel">
         <div className="filtros">

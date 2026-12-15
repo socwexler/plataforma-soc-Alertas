@@ -8,8 +8,10 @@ import json
 import logging
 import secrets
 import threading
+from contextlib import nullcontext
 from datetime import datetime, timedelta, timezone
 from urllib.parse import urlsplit
+from zoneinfo import ZoneInfo
 
 import httpx
 from sqlalchemy import or_, select
@@ -37,9 +39,13 @@ class ErrorGLPI(Exception):
 
 
 class ClienteGLPI:
-    """Sesión de API de GLPI. Uso: `with ClienteGLPI() as g: g.crear_ticket(...)`."""
+    """Sesión de API de GLPI. Uso: `with ClienteGLPI() as g: g.crear_ticket(...)`.
 
-    def __init__(self):
+    `silencioso`: GLPI no manda sus correos por lo que se haga en esta sesión (`_disablenotif`; envío masivo).
+    """
+
+    def __init__(self, silencioso: bool = False):
+        self.silencioso = silencioso
         if not settings.glpi_activo:
             raise ErrorGLPI("La integración con GLPI no está configurada (Configuración → GLPI)")
         self.http = httpx.Client(base_url=settings.glpi_url.rstrip("/"), verify=settings.glpi_verificar_ssl,
@@ -72,12 +78,16 @@ class ClienteGLPI:
             raise ErrorGLPI(f"GLPI respondió {r.status_code}: {detalle}")
         return r.json() if r.content else None
 
+    def _entrada(self, d: dict) -> dict:
+        return {"input": {**d, "_disablenotif": True} if self.silencioso else d}
+
     # ------------------------------------------------------------ operaciones
     def sesion(self) -> dict:
         s = self._req("GET", "/getFullSession")["session"]
         return {"usuario": s.get("glpiname"), "entidad_activa": s.get("glpiactive_entity_name")}
 
-    def crear_ticket(self, nombre: str, contenido: str, entidad_id: int, criticidad: str | None) -> int:
+    def crear_ticket(self, nombre: str, contenido: str, entidad_id: int, criticidad: str | None,
+                     fecha: datetime | None = None) -> int:
         entrada = {
             "name": nombre[:250],
             "content": contenido,
@@ -90,32 +100,47 @@ class ClienteGLPI:
             entrada["itilcategories_id"] = settings.glpi_categoria_id
         if settings.glpi_origen_id:
             entrada["requesttypes_id"] = settings.glpi_origen_id
-        r = self._req("POST", "/Ticket", json={"input": entrada})
+        if fecha:   # fecha de apertura, en la hora del servidor de GLPI (la de Colombia)
+            entrada["date"] = fecha.astimezone(ZoneInfo(settings.zona_horaria)).strftime("%Y-%m-%d %H:%M:%S")
+        r = self._req("POST", "/Ticket", json=self._entrada(entrada))
         if not isinstance(r, dict) or not r.get("id"):
             raise ErrorGLPI(f"GLPI no devolvió el número del ticket: {r}")
         return int(r["id"])
+
+    def buscar_ticket(self, numero: str) -> int | None:
+        """Ticket que ya tiene el número del caso al inicio del título: lo creó un intento que no alcanzó a responder."""
+        r = self._req("GET", "/search/Ticket", params={
+            "criteria[0][field]": 1, "criteria[0][searchtype]": "contains", "criteria[0][value]": numero,
+            "forcedisplay[0]": 1, "forcedisplay[1]": 2, "range": "0-49"}) or {}
+        ids = [int(x["2"]) for x in r.get("data") or []
+               if str(x.get("1") or "").startswith(f"[{numero}]") and str(x.get("2", "")).isdigit()]
+        return min(ids) if ids else None
 
     def estado_ticket(self, ticket_id: int) -> int:
         return int(self._req("GET", f"/Ticket/{ticket_id}")["status"])
 
     def cambiar_estado(self, ticket_id: int, estado: int) -> int:
         """Devuelve el estado con que quedó: GLPI puede no aceptar la transición sin dar error."""
-        self._req("PUT", f"/Ticket/{ticket_id}", json={"input": {"id": ticket_id, "status": estado}})
+        self._req("PUT", f"/Ticket/{ticket_id}", json=self._entrada({"id": ticket_id, "status": estado}))
         return self.estado_ticket(ticket_id)
 
     def cambiar_contenido(self, ticket_id: int, contenido: str):
-        self._req("PUT", f"/Ticket/{ticket_id}", json={"input": {"id": ticket_id, "content": contenido}})
+        self._req("PUT", f"/Ticket/{ticket_id}", json=self._entrada({"id": ticket_id, "content": contenido}))
 
     def subir_documento(self, ticket_id: int, a: Adjunto) -> int:
         """Sube el archivo como documento de GLPI ya vinculado al ticket (como lo hace GLPI al pegar una imagen)."""
+        vinculo = {"itemtype": "Ticket", "items_id": ticket_id}
+        # al vincularlo en la misma petición GLPI siempre avisa por correo: en silencio se vincula aparte
         manifiesto = {"input": {"name": (a.descripcion or a.nombre)[:250], "_filename": [a.nombre],
-                                "itemtype": "Ticket", "items_id": ticket_id}}
+                                **({} if self.silencioso else vinculo)}}
         r = self._req("POST", "/Document",
                       headers={"Content-Type": f"multipart/form-data; boundary={secrets.token_hex(16)}"},
                       files={"uploadManifest": (None, json.dumps(manifiesto), "application/json"),
                              "filename[0]": (a.nombre, a.contenido, a.mime)})
         if not isinstance(r, dict) or not r.get("id"):
             raise ErrorGLPI(f"GLPI no guardó {a.nombre}: {r}")
+        if self.silencioso:
+            self._req("POST", "/Document_Item", json=self._entrada({"documents_id": int(r["id"]), **vinculo}))
         return int(r["id"])
 
     def agregar_seguimiento(self, ticket_id: int, texto: str):
@@ -135,8 +160,12 @@ def _seg(db: Session, caso: Caso, autor: Usuario | None, texto: str):
                        autor_nombre=autor.nombre if autor else "GLPI", tipo="glpi", comentario=texto))
 
 
-def crear_ticket_para_caso(db: Session, caso: Caso, autor: Usuario | None) -> int:
-    """Crea el ticket y lo guarda en el caso. Si falla, deja el error en el caso y lanza ErrorGLPI."""
+def crear_ticket_para_caso(db: Session, caso: Caso, autor: Usuario | None, sesion: ClienteGLPI | None = None) -> int:
+    """Crea el ticket y lo guarda en el caso. Si falla, deja el error en el caso y lanza ErrorGLPI.
+
+    `sesion`: la del envío masivo (glpi_masivo.py): el ticket lleva la fecha del caso y no hay un aviso por cada falla.
+    Si un intento anterior falló, primero se busca en GLPI: pudo crear el ticket sin alcanzar a responder.
+    """
     if caso.glpi_ticket_id:
         raise ErrorGLPI(f"El caso ya tiene el ticket GLPI {caso.glpi_ticket_id}")
     tid = None
@@ -144,21 +173,28 @@ def crear_ticket_para_caso(db: Session, caso: Caso, autor: Usuario | None) -> in
         if not caso.cliente.glpi_entidad_id:
             raise ErrorGLPI(f"El cliente {caso.cliente.codigo} no tiene asignada la entidad de GLPI (menú Clientes)")
         n = construir_notificacion(caso)
-        with ClienteGLPI() as g:
-            tid = g.crear_ticket(n["asunto"], n["html"], caso.cliente.glpi_entidad_id, caso.criticidad)
+        with nullcontext(sesion) if sesion else ClienteGLPI() as g:
+            tid = g.buscar_ticket(caso.numero) if caso.glpi_error else None
+            hallado = tid is not None
+            if sesion:   # si el servicio se detiene a mitad de camino, la marca hace que luego se busque antes de crear
+                caso.glpi_error = "Envío a GLPI sin terminar"
+                db.commit()
+            tid = tid or g.crear_ticket(n["asunto"], n["html"], caso.cliente.glpi_entidad_id, caso.criticidad,
+                                        (caso.fecha_reporte or caso.fecha_evento) if sesion else None)
             from .alertas import limpiar_ticket_propio   # aquí: alertas importa este módulo
             limpiar_ticket_propio(db, tid)
             caso.glpi_ticket_id = tid
             caso.glpi_estado = 1
             caso.glpi_error = None
             caso.glpi_sincronizado_en = datetime.now(timezone.utc)
-            _seg(db, caso, autor, f"Ticket GLPI {tid} creado")
+            _seg(db, caso, autor, f"Ticket GLPI {tid} " + ("encontrado en GLPI: lo había creado un intento anterior" if hallado else "creado"))
             db.commit()
             _evidencias_en_plantilla(g, db, caso, autor)
             _aplicar_estado(g, db, caso, autor)
     except ErrorGLPI as e:
         caso.glpi_error = str(e) if tid is None else f"El ticket {tid} se creó, pero falló un paso posterior: {e}"
-        avisos.falla_glpi(db, caso.glpi_error, caso)
+        if not sesion:
+            avisos.falla_glpi(db, caso.glpi_error, caso)
         db.commit()
         if tid is None:
             raise

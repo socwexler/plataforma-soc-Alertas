@@ -131,6 +131,16 @@ GLPI se usa para que el cliente tenga un número de ticket y para hacerle seguim
 | El caso pasa a **Cerrado** | Se registra la solución en el ticket, con las acciones del cliente (`GLPI_RESOLVER_AL_CERRAR`). |
 | Cada `GLPI_SYNC_MINUTOS` | Se consulta el estado de los tickets abiertos de los últimos 90 días. Los cambios quedan en el historial del caso, y el estado se ve en la lista, el detalle y el tablero. |
 
+### Enviar a GLPI los casos sin ticket (solo el administrador)
+
+En **Casos → Enviar casos a GLPI** el administrador crea el ticket de todos los casos vigentes que no lo tienen, incluidos los importados de la bitácora. Nadie más ve el botón ni puede usarlo.
+
+- **Alcance:** todos o un cliente, un rango de fechas y cuántos enviar. La ventana propone empezar con 5 para revisar en GLPI cómo quedan. Antes de enviar muestra cuántos casos hay, en qué estado, y los que no se pueden enviar porque su cliente no tiene entidad de GLPI. Los anulados nunca se envían.
+- **Cada ticket** queda en la entidad del cliente, con la fecha del caso, sus evidencias y el estado que le corresponde: *En curso*, *Aprobación* o *Resuelto* (caso cerrado, con `GLPI_RESOLVER_AL_CERRAR`).
+- **Correos:** por defecto se pide a GLPI que no mande sus notificaciones (`_disablenotif`); se pueden permitir con una casilla.
+- **Avance:** corre en el servidor, de a un caso y del más antiguo al más reciente; se puede cerrar la ventana o detenerlo. Si se detiene, o si la API se reinicia, basta con volver a enviarlo: sigue con los que faltan. Si GLPI alcanzó a crear un ticket sin responder, en el siguiente intento se busca por el número del caso y no se duplica. Con 5 fallas seguidas se detiene solo.
+- Los tickets no se pueden borrar desde la plataforma. El inicio y el final quedan en el registro de cambios.
+
 ### Alertas por tratar (tickets que crea el SIEM)
 
 El SIEM envía un correo al buzón de GLPI y GLPI crea el ticket. **Toda alerta que llega así se reporta al cliente.** La plataforma la trae a la bandeja **Alertas por tratar** y el analista la reporta desde allí. El flujo manual sigue igual: el N1 registra el caso en *Nuevo caso* y, si quiere, crea el ticket. Sirve para los clientes que aún no están afinados en el SIEM.
@@ -427,7 +437,7 @@ docker compose exec api python -m scripts.migrar_bitacora "/datos/BITACORA_NOC.x
 | Editar clientes (datos, correos, logo); modificar el contrato y sus documentos | – | ✓ | ✓ | ✓ | – | ✓ |
 | Ver el contrato, el PMO y sus documentos | – | ✓ | ✓ | ✓ | ✓ | ✓ |
 | Cerrar o eliminar informes; eliminar casos de uso; crear, deshabilitar o eliminar clientes; código, GLPI y SharePoint del cliente; importar; usuarios; configuración | – | – | – | ✓ | – | ✓ |
-| Administrar administradores | – | – | – | – | – | ✓ |
+| Administrar administradores; enviar a GLPI todos los casos sin ticket | – | – | – | – | – | ✓ |
 
 - Los permisos se definen en `backend/app/security.py` (`PERMISOS`) y se validan en el servidor; el menú solo los refleja.
 - N2 y N3 tienen hoy los mismos permisos.

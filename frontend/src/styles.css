@@ -531,3 +531,11 @@ tr.click:hover .cliente-nombre b, .cliente-nombre:focus-visible b { color: var(-
 .cfg-contenido .check { align-items: flex-start; }
 .cfg-contenido .check input { margin-top: 3px; flex: none; }
 .cfg-contenido .check .ayuda { color: var(--suave); font-size: 12.5px; }
+
+/* Envío masivo de casos a GLPI */
+.envio-glpi { border: 1px solid var(--borde); border-radius: 10px; padding: 12px 14px; margin-bottom: 14px; }
+.envio-glpi .pista { background: var(--pista); border-radius: 6px; height: 10px; overflow: hidden; margin: 8px 0; }
+.envio-glpi .relleno { background: var(--degradado); height: 100%; border-radius: 6px; transition: width .4s; }
+.envio-glpi p { margin: 8px 0 0; }
+.envio-glpi li { overflow-wrap: anywhere; font-size: 13px; }
+.envio-glpi-filtros { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin: 14px 0; }

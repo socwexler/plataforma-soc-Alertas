@@ -57,6 +57,7 @@ prueba e2e_anexos_fsm                            # disponibilidad del SIEM (fuen
 prueba e2e_wazuh                                 # fuente de los anexos por cliente y tablas de Wazuh
 prueba e2e_ia                                    # asistente de IA con el simulador de Gemini
 MSYS_NO_PATHCONV=1 prueba e2e_glpi_entidades     # script que crea en GLPI una entidad por cliente
+prueba e2e_glpi_masivo                           # enviar a GLPI todos los casos sin ticket (solo el administrador)
 prueba e2e_seguridad                             # límite de ingreso, cabeceras y API sin root: va al final (bloquea la IP)
 docker restart soc-prueba-api-1 >/dev/null        # borra los bloqueos de ingreso en memoria
 echo; if [ "$FALLOS" = 0 ]; then echo "PRUEBAS CORRECTAS"; else echo "PRUEBAS CON FALLOS: $FALLOS"; exit 1; fi
