@@ -5,6 +5,7 @@ Corre en un contenedor aparte de la red de soc-prueba. HTTP en 9000 y SMTP en 25
 import base64
 import json
 import os
+import re
 import socketserver
 import threading
 from email.parser import BytesParser
@@ -178,11 +179,17 @@ def zabbix(cuerpo: bytes, cab) -> tuple[int, dict]:
     return err("Method not found.", m)
 
 
+SATURADO: dict[str, int] = {}
+
+
 def gemini(ruta: str, cuerpo: bytes, cab) -> tuple[int, dict]:
     """Responde con el esquema pedido. Devuelve las marcas que encuentra ([IP_1], [USUARIO_1]) para probar que se restituyen.
-    En el texto: FORZAR_429 = límite de cuota; FORZAR_SEGURIDAD = filtro de contenido; FORZAR_INVALIDO = valores fuera del esquema."""
+    En el texto: FORZAR_429 = límite de cuota; FORZAR_SEGURIDAD = filtro de contenido; FORZAR_INVALIDO = valores fuera del esquema;
+    FORZAR_503_<n>_<marca> = saturado las primeras n veces."""
     if cab.get("x-goog-api-key") != "gem-bueno":
         return 400, {"error": {"code": 400, "message": "API key not valid. Please pass a valid API key.", "status": "INVALID_ARGUMENT"}}
+    if not re.search(r"/models/[a-z0-9._-]+:generateContent", ruta):
+        return 400, {"error": {"code": 400, "message": "* GenerateContentRequest.model: unexpected model name format\n", "status": "INVALID_ARGUMENT"}}
     if "modelo-inexistente" in ruta:
         return 404, {"error": {"code": 404, "message": "models/modelo-inexistente is not found", "status": "NOT_FOUND"}}
     d = json.loads(cuerpo)
@@ -193,6 +200,11 @@ def gemini(ruta: str, cuerpo: bytes, cab) -> tuple[int, dict]:
             if v == "":
                 return 400, {"error": {"code": 400, "status": "INVALID_ARGUMENT", "message":
                              f"* GenerateContentRequest.generation_config.response_schema.properties[{k}].enum[{i}]: cannot be empty\n"}}
+    m = re.search(r"FORZAR_503_(\d+)_(\w+)", texto)      # saturado las primeras N veces que llega esa marca
+    if m:
+        SATURADO[m[2]] = SATURADO.get(m[2], 0) + 1
+        if SATURADO[m[2]] <= int(m[1]):
+            return 503, {"error": {"code": 503, "message": "This model is currently experiencing high demand.", "status": "UNAVAILABLE"}}
     if "FORZAR_429" in texto:
         return 429, {"error": {"code": 429, "message": "Resource has been exhausted", "status": "RESOURCE_EXHAUSTED"}}
     fin = "SAFETY" if "FORZAR_SEGURIDAD" in texto else "STOP"

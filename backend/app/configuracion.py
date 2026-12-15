@@ -7,6 +7,7 @@ import base64
 import hashlib
 import ipaddress
 import logging
+import re
 import socket
 from urllib.parse import urlsplit
 
@@ -112,7 +113,7 @@ GRUPOS: dict[str, dict] = {
     "ia": {"titulo": "Asistente de IA", "url": ("ia_url",), "campos": [
         C("ia_activa", "Activar el asistente de IA", "si_no", ayuda="Además, cada cliente se habilita en su ficha (Conexiones)"),
         C("ia_url", "URL del servicio", "url", ayuda="API de Gemini: https://generativelanguage.googleapis.com/v1beta; Vertex AI: https://aiplatform.googleapis.com/v1/publishers/google"),
-        C("ia_modelo", "Modelo", "texto", ayuda="p. ej. gemini-3.5-flash-lite (rápido) o gemini-3.5-flash (más lento); Google retira modelos: si «Probar» dice que no existe, use el que indique"),
+        C("ia_modelo", "Modelo", "texto", ayuda="identificador, p. ej. gemini-3.5-flash-lite o gemini-3.1-flash-lite (rápidos; si uno está saturado, use el otro); Google retira modelos: si «Probar» dice que no existe, use el que indique"),
         C("ia_clave", "Clave de API", "secreto", ayuda="Use un plan de pago o Vertex AI: en el gratuito Google puede usar lo enviado para mejorar sus productos"),
         C("ia_max_diarias", "Máximo de consultas por día", "entero", min=1, max=10000, ayuda="entre todos los usuarios; controla el costo"),
     ]},
@@ -291,6 +292,11 @@ def _convertir(c: dict, v, dominio: str):
     v = v.strip()
     if any(ord(ch) < 32 for ch in v) or len(v) > 300:
         raise ErrorConfig(f"{et}: no es válido")
+    if c["clave"] == "ia_modelo":
+        from .ia import nombre_modelo
+        v = nombre_modelo(v)
+        if not re.fullmatch(r"[a-z0-9][a-z0-9._-]{2,79}", v):
+            raise ErrorConfig(f"{et}: escriba el identificador, por ejemplo gemini-3.5-flash-lite")
     return v
 
 

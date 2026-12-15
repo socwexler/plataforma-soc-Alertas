@@ -150,6 +150,14 @@ class Anonimizador:
 
 
 # ------------------------------------------------------------------ llamada a Gemini
+ESPERAS = (2, 6)          # segundos antes de reintentar cuando Google está saturado (503)
+
+
+def nombre_modelo(v: str | None) -> str:
+    """Identificador de la API a partir de lo escrito: «Gemini 3.6 Flash» o «models/gemini-3.6-flash» → gemini-3.6-flash."""
+    return re.sub(r"\s+", "-", (v or "").strip().lower().removeprefix("models/"))
+
+
 def _url() -> str:
     from .configuracion import ErrorConfig, validar_host
     base = settings.ia_url.rstrip("/")
@@ -157,7 +165,7 @@ def _url() -> str:
         validar_host(urlsplit(base).hostname or "")
     except ErrorConfig as e:
         raise ErrorIA(str(e)) from e
-    return f"{base}/models/{quote(settings.ia_modelo.strip(), safe='.-_')}:generateContent"
+    return f"{base}/models/{quote(nombre_modelo(settings.ia_modelo), safe='.-_')}:generateContent"
 
 
 def llamar(sistema: str, texto: str, esquema: dict, temperatura: float = 0.2) -> tuple[dict, dict]:
@@ -168,7 +176,11 @@ def llamar(sistema: str, texto: str, esquema: dict, temperatura: float = 0.2) ->
                                    "responseSchema": esquema, "maxOutputTokens": 8192}}
     t = time.monotonic()
     try:
-        r = httpx.post(_url(), json=cuerpo, headers={"x-goog-api-key": settings.ia_clave or ""}, timeout=120, follow_redirects=False)
+        for espera in (*ESPERAS, None):
+            r = httpx.post(_url(), json=cuerpo, headers={"x-goog-api-key": settings.ia_clave or ""}, timeout=120, follow_redirects=False)
+            if r.status_code != 503 or espera is None or time.monotonic() - t > 60:
+                break
+            time.sleep(espera)
     except httpx.TimeoutException as e:
         raise ErrorIA("El servicio de IA no respondió a tiempo; intente de nuevo") from e
     except httpx.HTTPError as e:
@@ -184,8 +196,11 @@ def llamar(sistema: str, texto: str, esquema: dict, temperatura: float = 0.2) ->
             raise ErrorIA("El servicio de IA rechazó la consulta por límite de uso o de cuota; intente más tarde")
         if r.status_code in (401, 403) or "api key" in msg.lower():
             raise ErrorIA("El servicio de IA rechazó la clave o el permiso: revise Configuración → Asistente de IA")
+        if r.status_code == 503:
+            raise ErrorIA(f"Google está saturado en este momento para el modelo «{nombre_modelo(settings.ia_modelo)}» (503); "
+                          "no es un error de la configuración: intente en unos minutos o use otro modelo en Configuración → Asistente de IA")
         if r.status_code == 404:
-            raise ErrorIA(f"El servicio de IA no encontró el modelo «{settings.ia_modelo}»: revise el nombre en la configuración" + (f". Google dice: {msg}" if msg else ""))
+            raise ErrorIA(f"El servicio de IA no encontró el modelo «{nombre_modelo(settings.ia_modelo)}»: revise el nombre en la configuración" + (f". Google dice: {msg}" if msg else ""))
         raise ErrorIA(f"El servicio de IA respondió {r.status_code}" + (f": {msg}" if msg else ""))
     uso = j.get("usageMetadata") or {}
     medida["tokens_entrada"] = uso.get("promptTokenCount")
@@ -221,7 +236,7 @@ def consultar(db: Session, yo: Usuario, tipo: str, cliente: Cliente, anon: Anoni
     if hoy >= settings.ia_max_diarias:
         raise ErrorIA(f"Se alcanzó el máximo de {settings.ia_max_diarias} consultas de IA por día (Configuración → Asistente de IA)")
     uso = IaUso(usuario_id=yo.id, usuario=yo.nombre, tipo=tipo, cliente_id=cliente.id, informe_id=informe_id,
-                modelo=settings.ia_modelo[:80], ok=False, ms=0, ocultos=dict(anon.cuenta))
+                modelo=nombre_modelo(settings.ia_modelo)[:80], ok=False, ms=0, ocultos=dict(anon.cuenta))
     db.add(uso)
     try:
         datos, medida = llamar(sistema, texto, esquema)
@@ -240,7 +255,7 @@ def consultar(db: Session, yo: Usuario, tipo: str, cliente: Cliente, anon: Anoni
 def probar() -> dict:
     datos, medida = llamar("Responde solo con JSON.", 'Devuelve {"ok": "sí"}.',
                            {"type": "OBJECT", "properties": {"ok": {"type": "STRING"}}, "required": ["ok"]})
-    return {"modelo": settings.ia_modelo, "ms": medida["ms"], "respuesta": str(datos.get("ok"))[:20]}
+    return {"modelo": nombre_modelo(settings.ia_modelo), "ms": medida["ms"], "respuesta": str(datos.get("ok"))[:20]}
 
 
 # ------------------------------------------------------------------ comprobaciones de lo que propone

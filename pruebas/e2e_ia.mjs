@@ -29,6 +29,12 @@ ver("la clave no se devuelve", cfg && !JSON.stringify(cfg).includes("gem-bueno")
 [s, r] = await put({ ia_url: "http://otro-servidor.invalid/v1beta" }); ver("cambiar el servidor exige escribir la clave otra vez", s === 422 && /vuelva a escribir/.test(r.detail), r);
 await put({ ia_modelo: "modelo-inexistente" });
 [s, r] = await j(T.LIDER, "/ia/probar", "POST"); ver("modelo que no existe", s === 502 && /no encontró el modelo/.test(r.detail), r);
+await put({ ia_modelo: " Gemini  Prueba " });
+[s, r] = await j(T.LIDER, "/ia/probar", "POST"); ver("el nombre comercial se convierte en identificador", s === 200 && r.modelo === "gemini-prueba", r);
+ver("y así queda guardado", sql("select valor from configuracion where clave='ia_modelo'") === "gemini-prueba");
+sql("update configuracion set valor='Gemini Prueba' where clave='ia_modelo'"); await put({ ia_max_diarias: 200 });   // guardado antes del arreglo
+[s, r] = await j(T.LIDER, "/ia/probar", "POST"); ver("uno ya guardado con el nombre comercial también sirve", s === 200 && r.modelo === "gemini-prueba", r);
+[s, r] = await put({ ia_modelo: "gemini/3.6?x=(1)" }); ver("un nombre que no es de modelo se rechaza", s === 422 && /identificador/.test(r.detail), r);
 await put({ ia_modelo: "gemini-prueba" });
 ver("estado: activo", (await j(T.N1, "/ia/estado"))[1]?.activo === true);
 
@@ -62,6 +68,8 @@ ver("cuenta lo que se ocultó", r.ocultos.IP >= 2 && r.ocultos.USUARIO >= 1 && r
 ver("lo que no está en el catálogo se descarta", s === 200 && r.sugerencia.criticidad === "" && r.sugerencia.tactica_id === "", r?.sugerencia);
 [s, r] = await j(T.N1, "/ia/analisis", "POST", { ...pedido, log_evento: "Sin datos de la táctica FORZAR_NINGUNA" });
 ver("NINGUNA (sin táctica) queda vacía", s === 200 && r.sugerencia.tactica_id === "" && r.sugerencia.criticidad === "Alta", r);
+[s, r] = await j(T.N1, "/ia/analisis", "POST", { ...pedido, log_evento: "FORZAR_503_2_A" }); ver("Google saturado dos veces: reintenta y responde", s === 200, r);
+[s, r] = await j(T.N1, "/ia/analisis", "POST", { ...pedido, log_evento: "FORZAR_503_9_B" }); ver("saturado siempre: lo explica", s === 502 && /saturado/.test(r.detail), r);
 const usoId = (await j(T.N1, "/ia/analisis", "POST", { ...pedido, caso_uso_id: cu.id }))[1].uso_id;
 const s2 = JSON.parse(sql(`select sugerencia from ia_usos where id=${usoId}`));
 const [sc, caso] = await j(T.N1, "/casos", "POST", { ...base, caso_uso_id: cu.id, alerta: "Fuerza bruta IA", criticidad: s2.criticidad, tactica_id: s2.tactica_id, analisis: s2.analisis, resumen_ejecutivo: "Texto propio del N1" });
