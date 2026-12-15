@@ -119,6 +119,9 @@ class ClienteGLPI:
     def estado_ticket(self, ticket_id: int) -> int:
         return int(self._req("GET", f"/Ticket/{ticket_id}")["status"])
 
+    def titulo_ticket(self, ticket_id: int) -> str:
+        return str(self._req("GET", f"/Ticket/{ticket_id}").get("name") or "")
+
     def cambiar_estado(self, ticket_id: int, estado: int) -> int:
         """Devuelve el estado con que quedó: GLPI puede no aceptar la transición sin dar error."""
         self._req("PUT", f"/Ticket/{ticket_id}", json=self._entrada({"id": ticket_id, "status": estado}))
@@ -172,7 +175,7 @@ def crear_ticket_para_caso(db: Session, caso: Caso, autor: Usuario | None, sesio
     try:
         if not caso.cliente.glpi_entidad_id:
             raise ErrorGLPI(f"El cliente {caso.cliente.codigo} no tiene asignada la entidad de GLPI (menú Clientes)")
-        n = construir_notificacion(caso)
+        n = construir_notificacion(caso, ticket=True)
         with nullcontext(sesion) if sesion else ClienteGLPI() as g:
             tid = g.buscar_ticket(caso.numero) if caso.glpi_error else None
             hallado = tid is not None
@@ -218,6 +221,13 @@ def _subir(g: ClienteGLPI, db: Session, caso: Caso, lista: list[Adjunto]):
             db.commit()   # uno por uno: si falla el siguiente, no se vuelve a subir este
 
 
+def escribir_plantilla(g: ClienteGLPI, caso: Caso):
+    """Deja en la descripción del ticket la plantilla del caso, con las evidencias que ya son documentos del ticket."""
+    tid = caso.glpi_ticket_id
+    ev = evidencias(caso, lambda a: src_documento(a.glpi_documento_id, tid) if a.glpi_documento_id else "")
+    g.cambiar_contenido(tid, construir_notificacion(caso, [e for e in ev if e[0]], ticket=True)["html"])
+
+
 def _evidencias_en_plantilla(g: ClienteGLPI, db: Session, caso: Caso, autor: Usuario | None):
     """Las evidencias van como documentos del ticket y se muestran en el recuadro «Evidencias» de su descripción."""
     lista = [a for a in caso.adjuntos if a.incluir and a.tipo == "EVIDENCIA"]
@@ -225,7 +235,7 @@ def _evidencias_en_plantilla(g: ClienteGLPI, db: Session, caso: Caso, autor: Usu
         return
     _subir(g, db, caso, lista)
     tid = caso.glpi_ticket_id
-    g.cambiar_contenido(tid, construir_notificacion(caso, evidencias(caso, lambda a: src_documento(a.glpi_documento_id, tid)))["html"])
+    escribir_plantilla(g, caso)
     _seg(db, caso, autor, f"Evidencias en el ticket GLPI {tid}: " + ", ".join(a.nombre for a in lista))
     db.commit()
 

@@ -17,7 +17,7 @@ for (const r of ["N1", "N2", "N3", "LIDER", "CISO"]) { const u = "gma." + r.toLo
 await j(A, "/config/glpi", "PUT", { borrar: [], valores: { glpi_url: "http://sim:9000/apirest.php", glpi_app_token: "app-bueno", glpi_user_token: "user-bueno", glpi_sync_minutos: 0,
   glpi_resolver_al_cerrar: true, glpi_alertas_activo: false, glpi_estado_con_retro: 10, glpi_estado_sin_retro: 2 } });
 sim("/_poner/glpi/si"); sim("/_poner/varios/si");
-const cl = (await j(A, "/clientes", "POST", { codigo: "GMA", nombre: "Cliente masivo", glpi_entidad_id: 5050 }))[1];
+const cl = (await j(A, "/clientes", "POST", { codigo: "GMA", nombre: "Cliente masivo", servicio_noc: true, glpi_entidad_id: 5050 }))[1];
 const sinEnt = (await j(A, "/clientes", "POST", { codigo: "GMB", nombre: "Cliente sin entidad" }))[1];
 const base = { servicio: "SOC", cliente_id: cl.id, alerta: "Prueba masivo", criticidad: "Alta", resumen_ejecutivo: "r", analisis: "a", acciones_recomendadas: "x", fecha_evento: new Date(Date.now() - 600e3).toISOString() };
 const nuevo = async (x = {}) => (await j(A, "/casos", "POST", { ...base, ...x }))[1];
@@ -68,6 +68,30 @@ const [x2, x3, x4] = [await caso(c2.id), await caso(c3.id), await caso(c4.id)];
 ver("con retroalimentación → Aprobación", x2.glpi_estado === 10, x2.glpi_estado); ver("cerrado → Resuelto", x3.glpi_estado === 5 && !x3.glpi_error, [x3.glpi_estado, x3.glpi_error]);
 ver("el anulado no se envía", x4.glpi_ticket_id === null);
 [s, r] = await enviar({}); ver("sin pendientes no hace nada", s === 409 && /No hay casos/.test(r.detail) && propios().length === 3, r);
+
+// ---------- plantilla del NOC: sin los recuadros que su bitácora no tiene (2026-12-15)
+const html = async (id) => (await j(A, `/casos/${id}/notificacion`))[1], enTicket = async (id) => { const t = (await caso(id)).glpi_ticket_id; return propios().find((q) => q.id === t)?.content || ""; };
+const SOLO_SOC = [">Técnica<", ">Táctica<", ">Resumen ejecutivo<", ">Geolocalización<", ">Fuente que reporta<", ">Detalles del evento (LOG)<"];
+const noc = await nuevo({ servicio: "NOC", alerta: "Connection is down", analisis: "Se perdió la conexión", acciones_recomendadas: "Revisar el enlace" });
+const noc2 = await nuevo({ servicio: "NOC", tecnica: "Disponibilidad", resumen_ejecutivo: "Resumen NOC", log_evento: "linea del log", reporting_ip: "192.0.2.9" });
+sql(`update casos set resumen_ejecutivo=null where id=${noc.id}`);   // como los importados: la bitácora NOC no trae resumen
+let h = await html(noc.id);
+ver("NOC: sin los recuadros del SOC", noc.servicio === "NOC" && !SOLO_SOC.some((q) => h.html.includes(q)) && !/Técnica|Geolocalización/.test(h.texto), h.texto);
+ver("NOC: con los suyos, y Evidencias en el correo", [">Análisis de seguridad<", ">Evidencias<", ">Acciones de seguridad recomendadas<", "Se perdió la conexión", "Revisar el enlace", ">Fecha<"].every((q) => h.html.includes(q)), h.html.slice(0, 300));
+h = await html(noc2.id); ver("NOC: si el analista los llena, salen", SOLO_SOC.every((q) => h.html.includes(q)) && ["Disponibilidad", "Resumen NOC", "linea del log", "192.0.2.9"].every((q) => h.html.includes(q)));
+h = await html(c2.id); ver("SOC: la plantilla del correo sigue completa", [...SOLO_SOC, ">Evidencias<"].every((q) => h.html.includes(q)));
+await enviar({}); await fin(); let tk = await enTicket(noc.id);
+ver("el ticket NOC no lleva recuadros vacíos", tk.includes("Se perdió la conexión") && tk.includes("Revisar el enlace") && ![...SOLO_SOC, ">Evidencias<"].some((q) => tk.includes(q)), tk.slice(0, 400));
+tk = await enTicket(c1.id); ver("el ticket SOC conserva lo suyo y su evidencia", [">Técnica<", ">Resumen ejecutivo<", ">Evidencias<", "document.send.php"].every((q) => tk.includes(q)) && !tk.includes(">Detalles del evento (LOG)<"), tk.slice(0, 400));
+// reescribir la plantilla de tickets ya enviados
+const guion = (...a) => { try { return dk("exec", "-w", "/srv", "soc-prueba-api-1", "python", "-m", "scripts.glpi_plantilla", ...a); } catch (e) { return String(e.stdout); } };
+sql(`update casos set analisis='Análisis corregido' where id in (${noc.id}, ${c1.id}, ${c2.id})`);
+let g1 = guion(noc.numero, c1.numero); ver("sin --aplicar no cambia nada", /No se cambió nada/.test(g1) && !(await enTicket(noc.id)).includes("Análisis corregido"), g1);
+const a3 = pet().length; g1 = guion(noc.numero.toLowerCase(), c1.numero, "WX0", "--aplicar");
+ver("reescribe la plantilla y conserva la evidencia", (await enTicket(noc.id)).includes("Análisis corregido") && /Análisis corregido[^]*document\.send\.php/.test(await enTicket(c1.id)) && /WX0 +no existe/.test(g1), g1);
+ver("solo la descripción y sin correos", pet().slice(a3).filter((q) => ["POST", "PUT"].includes(q.metodo)).every((q) => q.metodo === "PUT" && !q.cuerpo.includes('"status"') && (q.cuerpo.length >= 2000 || q.cuerpo.includes('"_disablenotif"'))), pet().slice(a3).map((q) => [q.metodo, q.ruta]));
+{ const t = (await caso(c2.id)).glpi_ticket_id, t1 = (await caso(noc2.id)).glpi_ticket_id; sql(`update casos set glpi_ticket_id=${t1} where id=${c2.id}`); g1 = guion(c2.numero, "--aplicar"); sql(`update casos set glpi_ticket_id=${t} where id=${c2.id}`);
+  ver("no toca un ticket que no es del caso", /no lo creó la plataforma/.test(g1) && !(await enTicket(noc2.id)).includes("Análisis corregido"), g1); }
 
 // ---------- GLPI crea el ticket pero no alcanza a responder: no se duplica
 const c5 = await nuevo(); sim("/_poner/perder/si");

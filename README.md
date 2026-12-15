@@ -139,6 +139,8 @@ En **Casos → Enviar casos a GLPI** el administrador crea el ticket de todos lo
 - **Cada ticket** queda en la entidad del cliente, con la fecha del caso, sus evidencias y el estado que le corresponde: *En curso*, *Aprobación* o *Resuelto* (caso cerrado, con `GLPI_RESOLVER_AL_CERRAR`).
 - **Correos:** por defecto se pide a GLPI que no mande sus notificaciones (`_disablenotif`); se pueden permitir con una casilla.
 - **Avance:** corre en el servidor, de a un caso y del más antiguo al más reciente; se puede cerrar la ventana o detenerlo. Si se detiene, o si la API se reinicia, basta con volver a enviarlo: sigue con los que faltan. Si GLPI alcanzó a crear un ticket sin responder, en el siguiente intento se busca por el número del caso y no se duplica. Con 5 fallas seguidas se detiene solo.
+- **Plantilla del ticket:** los casos NOC usan el formato de su bitácora, que no tiene técnica, táctica, resumen, geolocalización, fuente ni log; esos recuadros salen solo si el caso los trae. En GLPI tampoco van los recuadros grandes sin contenido (log, evidencias).
+- **Corregir la plantilla de tickets ya enviados:** `docker compose exec api python -m scripts.glpi_plantilla WXNOC1 WXNOC2` muestra qué haría y con `--aplicar` reescribe su descripción en GLPI, sin correos. Solo toca tickets creados por la plataforma; si alguien editó la descripción en GLPI, ese cambio se pierde.
 - Los tickets no se pueden borrar desde la plataforma. El inicio y el final quedan en el registro de cambios.
 
 ### Alertas por tratar (tickets que crea el SIEM)

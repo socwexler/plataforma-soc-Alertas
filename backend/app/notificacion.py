@@ -15,8 +15,12 @@ def evidencias(c: Caso, src) -> list[tuple[str, int, str, str | None]]:
             for a in c.adjuntos if a.incluir and a.tipo == "EVIDENCIA"]
 
 
-def construir_notificacion(c: Caso, evidencias: list[tuple[str, int, str, str | None]] = ()) -> dict:
-    """evidencias: (src de la imagen, ancho en px, nombre, descripción), ya listas para el recuadro de la plantilla."""
+def construir_notificacion(c: Caso, evidencias: list[tuple[str, int, str, str | None]] = (), ticket: bool = False) -> dict:
+    """evidencias: (src de la imagen, ancho en px, nombre, descripción), ya listas para el recuadro de la plantilla.
+
+    La plantilla del NOC no tiene técnica, táctica, resumen, geolocalización, fuente ni log: en un caso NOC esos recuadros
+    salen solo si traen datos. `ticket`: para la descripción en GLPI, donde tampoco van los recuadros grandes vacíos.
+    """
     fecha = c.fecha_evento.astimezone(TZ).strftime("%d/%m/%Y %H:%M") if c.fecha_evento else ""
     tactica = c.tactica.nombre if c.tactica else (c.tactica_original or "")
     secciones = [
@@ -28,12 +32,15 @@ def construir_notificacion(c: Caso, evidencias: list[tuple[str, int, str, str | 
     titulo = "Alerta Evento De Seguridad" if c.servicio == "SOC" else "Alerta Evento NOC"
     asunto = f"[{c.numero}] {c.cliente.codigo} - {c.alerta} - Criticidad {c.criticidad or ''}".strip()
 
+    soc = c.servicio == "SOC"
     lineas = [titulo, "",
               f"Número de reporte: {c.numero}    Criticidad / Impacto: {c.criticidad or ''}",
-              f"Alerta detectada: {c.alerta}",
-              f"Técnica: {c.tecnica or ''}    Táctica: {tactica}",
-              f"Geolocalización: {c.geolocalizacion or 'N/A'}    Fuente que reporta: {c.reporting_ip or ''}",
-              f"Fecha del evento: {fecha}    Cliente: {c.cliente.etiqueta}"]
+              f"Alerta detectada: {c.alerta}"]
+    if soc or c.tecnica or tactica:
+        lineas.append(f"Técnica: {c.tecnica or ''}    Táctica: {tactica}")
+    if soc or c.geolocalizacion or c.reporting_ip:
+        lineas.append(f"Geolocalización: {c.geolocalizacion or 'N/A'}    Fuente que reporta: {c.reporting_ip or ''}")
+    lineas.append(f"Fecha del evento: {fecha}    Cliente: {c.cliente.etiqueta}")
     if c.glpi_ticket_id:
         lineas.append(f"Ticket GLPI: {c.glpi_ticket_id}")
     for t, v in secciones:
@@ -42,7 +49,7 @@ def construir_notificacion(c: Caso, evidencias: list[tuple[str, int, str, str | 
 
     asunto_correo = re.sub(r"\s+", " ", f"{c.numero}_{c.cliente.codigo}_{c.alerta}").strip()
     return {"asunto": asunto, "asunto_correo": asunto_correo, "texto": "\n".join(lineas),
-            "html": _tabla(c, titulo, tactica, secciones, evidencias)}
+            "html": _tabla(c, titulo, tactica, secciones, evidencias, ticket)}
 
 
 # Colores de la hoja "Plantilla" de la bitácora
@@ -58,7 +65,7 @@ def _multilinea(v) -> str:
     return re.sub(r"(?m)^ +|  +", lambda m: "&nbsp;" * len(m.group()), t).replace("\n", "<br>")
 
 
-def _tabla(c: Caso, titulo: str, tactica: str, secciones: list, evidencias=()) -> str:
+def _tabla(c: Caso, titulo: str, tactica: str, secciones: list, evidencias=(), ticket: bool = False) -> str:
     def cab(t, span=1):
         return (f'<td colspan="{span}" bgcolor="{AZUL}" align="center" style="background:{AZUL};color:#FFFFFF;font-weight:bold;'
                 f'border:1px solid #000000;padding:6px 8px">{html.escape(t)}</td>')
@@ -74,20 +81,26 @@ def _tabla(c: Caso, titulo: str, tactica: str, secciones: list, evidencias=()) -
                 + "<br><br>".join(f'<img src="{html.escape(src)}" width="{w}" alt="{html.escape(desc or nom)}" style="width:{w}px;max-width:100%">'
                                   + (f'<br><span style="font-size:13px;color:#333333">{_multilinea(desc)}</span>' if desc else "")
                                   for src, w, nom, desc in evidencias) + "</td>")
+    soc = c.servicio == "SOC"
+
+    def bloque(nombre, valor, celda, propio=True):
+        """Título y recuadro. propio: la plantilla de este servicio lo tiene, así que sale aunque esté vacío (menos en GLPI)."""
+        return [cab(nombre, 4), celda] if valor or (propio and not ticket) else []
+
     filas = [
         cab(titulo, 4),
         cab("Numero de reporte") + dato(c.numero, fondo=GRIS, extra="font-size:16px;") + cab("Criticidad / Impacto")
         + dato(c.criticidad, fondo=fondo, extra=f"color:{tinta};"),
         cab("Alerta detectada") + dato(c.alerta, 3, extra="color:#E03C31;font-weight:bold;"),
-        cab("Técnica") + dato(c.tecnica) + cab("Táctica") + dato(tactica),
-        cab("Resumen ejecutivo", 4), dato(resumen, 4),
-        cab("Geolocalización") + cab("Fuente que reporta", 3),
-        dato(c.geolocalizacion or "N/A") + dato(c.reporting_ip, 3),
-        cab("Análisis de seguridad", 4), dato(analisis, 4, alinear="left"),
-        cab("Detalles del evento (LOG)", 4),
-        dato(log, 4, alinear="left", extra="font-family:Consolas,'Courier New',monospace;font-size:12px;word-break:break-all;"),
-        cab("Evidencias", 4), imagenes if evidencias else dato("", 4, extra="height:60px;"),
-        cab("Acciones de seguridad recomendadas", 4), dato(acciones, 4, alinear="left"),
+        *([cab("Técnica") + dato(c.tecnica) + cab("Táctica") + dato(tactica)] if soc or c.tecnica or tactica else []),
+        *bloque("Resumen ejecutivo", resumen, dato(resumen, 4), soc),
+        *([cab("Geolocalización") + cab("Fuente que reporta", 3), dato(c.geolocalizacion or "N/A") + dato(c.reporting_ip, 3)]
+          if soc or c.geolocalizacion or c.reporting_ip else []),
+        *bloque("Análisis de seguridad", analisis, dato(analisis, 4, alinear="left")),
+        *bloque("Detalles del evento (LOG)", log, dato(log, 4, alinear="left",
+                extra="font-family:Consolas,'Courier New',monospace;font-size:12px;word-break:break-all;"), soc),
+        *bloque("Evidencias", evidencias, imagenes if evidencias else dato("", 4, extra="height:60px;")),
+        *bloque("Acciones de seguridad recomendadas", acciones, dato(acciones, 4, alinear="left")),
         cab("Fecha", 2) + dato(fecha, 2, fondo="#FFFFFF"),
     ]
     if c.glpi_ticket_id:
