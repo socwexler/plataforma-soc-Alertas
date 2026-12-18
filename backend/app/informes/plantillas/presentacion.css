@@ -276,3 +276,37 @@ body.claro .agenda .n { color: #fff; -webkit-text-stroke-color: #9aa1b5; }
 body.claro .ring circle:first-child { stroke: rgba(16,24,48,.08); }
 body.claro .tabs button { background: #fff; } body.claro .tabs button.on { color: #fff; background: #121726; }
 body.claro #notes { color: #cfd6e6; }
+
+/* ---------- interacción: periodo, filtro por criticidad y detalle de eventos */
+.ctl { display: flex; gap: 14px 22px; flex-wrap: wrap; align-items: center; justify-content: space-between; }
+.per { display: inline-flex; gap: 4px; padding: 4px; border-radius: 99px; border: 1px solid var(--line); background: var(--panel); }
+.per[hidden] { display: none; }
+.per button { all: unset; cursor: pointer; font: 500 15px Sora; color: var(--muted); padding: 6px 18px; border-radius: 99px; transition: background .25s, color .25s; }
+.per button:hover, .per button:focus-visible { color: var(--text); background: var(--panel2); }
+.per button.on { color: #fff; background: var(--red); }
+[data-det] { cursor: pointer; }
+.slide:has(.per:not([hidden])) .col { cursor: pointer; }
+.col .stk i[data-det] { transition: filter .2s, opacity .3s; } .col .stk i[data-det]:hover { filter: brightness(1.18); }
+.col.sel .tot { color: var(--red); } .col.sel .stk { box-shadow: 0 0 0 3px var(--red); }
+.tbl [data-pc].sel { background: var(--red-soft); color: var(--text); }
+.tbl td[data-det]:hover { color: var(--text); text-decoration: underline; text-underline-offset: 4px; }
+.re .gw, .re u > span { transition-delay: 0s !important; transition-duration: .8s !important; }
+.hbars.re > .hrow, .hb.re > div { animation: aparece .45s var(--ease) both; }
+.hbars.re > .hrow:nth-child(n+2), .hb.re > div:nth-child(n+2) { animation-delay: calc(.03s * var(--i, 1)); }
+@keyframes aparece { from { opacity: 0; transform: translateY(8px); } }
+.vacio { color: var(--muted); font-size: 20px; padding: 24px 8px; }
+#det { position: fixed; z-index: 35; top: 0; right: 0; bottom: 0; width: min(900px, 94vw); display: flex; flex-direction: column; gap: 16px; padding: 28px 30px 18px;
+  background: rgba(6,9,20,.98); color: var(--text); border-left: 1px solid var(--line2); box-shadow: -30px 0 60px rgba(0,0,0,.45);
+  transform: translateX(105%); visibility: hidden; transition: transform .45s var(--ease), visibility 0s .45s; }
+#det.open { transform: none; visibility: visible; transition: transform .45s var(--ease); }
+.det-cab { display: flex; gap: 20px; align-items: flex-start; justify-content: space-between; }
+.det-cab small { font: 600 13px Sora; letter-spacing: .14em; text-transform: uppercase; color: var(--red); }
+.det-cab h3 { font: 600 24px/1.25 Sora; margin-top: 8px; }
+#det-x { all: unset; cursor: pointer; flex: none; width: 40px; height: 40px; border-radius: 10px; text-align: center; font: 400 28px/38px Sora; color: var(--muted); border: 1px solid var(--line2); }
+#det-x:hover, #det-x:focus-visible { color: var(--text); border-color: var(--red); }
+#det-r { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; } #det-r b { font: 700 22px Sora; margin-right: 8px; } #det-r .tag { font-size: 13px; padding: 4px 10px; }
+.det-tbl { flex: 1; min-height: 0; overflow: auto; }
+#det .tbl { font-size: 15px; } #det .tbl td { padding: 8px 10px; } #det .tbl td.s { font-size: 14px; } #det .tbl th { padding: 0 10px 10px; } #det .tag { font-size: 12px; padding: 3px 9px; }
+#det-mas { color: var(--muted); font-size: 14px; }
+body.claro #det { background: #fff; box-shadow: -20px 0 50px rgba(16,24,48,.14); }
+body.pdf #det, body.pdf .per { display: none !important; }

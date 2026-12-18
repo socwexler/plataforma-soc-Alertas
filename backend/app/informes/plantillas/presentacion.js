@@ -61,7 +61,7 @@
     $('#progress').style.width = ((cur + 1) / total * 100) + '%';
     $('#notes-text').textContent = slides[cur].dataset.notes || 'Sin notas para esta diapositiva.';
     $$('a', lista).forEach((a, i) => a.classList.toggle('cur', i === cur));
-    $('#tip').classList.remove('on');
+    $('#tip').classList.remove('on'); $('#det')?.classList.remove('open');
   };
   slides.forEach((s, i) => {
     const li = document.createElement('li'), a = document.createElement('a');
@@ -89,6 +89,7 @@
   addEventListener('keydown', (ev) => {
     const enBoton = ev.target.closest?.('button,a');
     if ($('#luz').classList.contains('open')) { if (ev.key === 'Escape') cerrarLuz(); return; }
+    if ($('#det')?.classList.contains('open')) { if (ev.key === 'Escape') cerrarDet(); return; }
     if (['ArrowRight', 'PageDown'].includes(ev.key) || ([' ', 'Enter'].includes(ev.key) && !enBoton)) { ev.preventDefault(); go(cur + 1); }
     else if (['ArrowLeft', 'PageUp', 'Backspace'].includes(ev.key)) { ev.preventDefault(); go(cur - 1); }
     else if (ev.key === 'Enter' && enBoton?.matches('#index a')) enBoton.click();
@@ -127,7 +128,110 @@
       $$('.leyenda button', s).forEach((x) => x.classList.toggle('on', x === b && !on));
       s.classList.toggle('filtrando', !on);
       $$('[data-crit]', s).forEach((x) => x.classList.toggle('vis', x.dataset.crit === b.dataset.c));
+      actualizar(s);
     };
+  });
+
+  // ---------- interacción con los datos: periodo, filtro por criticidad y detalle de eventos (no en el PDF)
+  const SV = D.serv || {}, ESTADO = { SIN_RETRO: 'Sin retroalimentación', CON_RETRO: 'Con retroalimentación', CERRADO: 'Cerrado' };
+  const CRIT5 = ['Crítica', 'Alta', 'Media', 'Baja', 'Sin'];
+  const hay = (s) => Array.isArray(SV[s]?.eventos);
+  const det = $('#det'), detT = det && $('tbody', det);
+  const cerrarDet = () => det?.classList.remove('open');
+  const verDetalle = (f) => {
+    const s = SV[f.s], P = s.periodos, ev = s.eventos.filter((e) => (f.p == null || e.p === f.p) && (!f.c || e.c === f.c) && (!f.a || e.a === f.a) && (!f.t || e.t === f.t));
+    $('#det-k').textContent = `${f.s} · ${f.p == null ? 'tres periodos' : P[f.p].etiqueta}${f.c && (f.a || f.t) ? ' · ' + f.c.toLowerCase() : ''}`;
+    $('#det-t').textContent = f.a || f.t || (f.c ? `Criticidad ${f.c.toLowerCase()}` : 'Todos los eventos');
+    const por = {}; ev.forEach((e) => { por[e.c] = (por[e.c] || 0) + 1; });
+    const r = $('#det-r'); r.replaceChildren();
+    const b = document.createElement('b'); b.textContent = `${num(ev.length)} ${ev.length === 1 ? 'evento' : 'eventos'}`; r.append(b);
+    CRIT5.filter((c) => por[c]).forEach((c) => {
+      const t = document.createElement('span'); t.className = 'tag k-' + c; t.textContent = `${c === 'Sin' ? 'Sin criticidad' : c} ${num(por[c])}`; r.append(t);
+    });
+    const MAX = 300;
+    detT.replaceChildren(...ev.slice(0, MAX).map((e) => {
+      const tr = document.createElement('tr');
+      [e.n, e.f, e.a, null, ESTADO[e.e] || e.e].forEach((v, i) => {
+        const td = document.createElement('td');
+        if (i === 3) { const t = document.createElement('span'); t.className = 'tag k-' + e.c; t.textContent = e.c === 'Sin' ? 'Sin criticidad' : e.c; td.append(t); }
+        else td.textContent = v;
+        if (i === 0) td.className = 's';
+        if (i === 1 || i === 4) td.style.whiteSpace = 'nowrap';
+        tr.append(td);
+      });
+      return tr;
+    }));
+    $('#det-mas').textContent = ev.length > MAX ? `Se muestran los primeros ${MAX}; el detalle completo está en el anexo.` : '';
+    det.classList.add('open'); $('#tip').classList.remove('on'); $('#det-x').focus();
+  };
+  if (det) {
+    $('#det-x').onclick = cerrarDet;
+    $$('[data-det]').forEach((el) => {
+      let f; try { f = JSON.parse(el.dataset.det); } catch { f = null; }
+      if (PDF || !f || !hay(f.s)) {   // sin la lista de eventos (PDF o informes finales anteriores) no hay detalle
+        delete el.dataset.det; el.dataset.tip = (el.dataset.tip || '').replace(/\n?Clic para ver(los| los eventos)$/, ''); return;
+      }
+      el.onclick = (ev) => { ev.stopPropagation(); verDetalle(f); };
+    });
+    addEventListener('pointerdown', (ev) => { if (det.classList.contains('open') && !ev.target.closest('#det, [data-det], .hb > div, .hrow')) cerrarDet(); });
+  }
+
+  // top de alertas recalculado para el periodo y la criticidad elegidos
+  const topAlertas = (s, p, c) => {
+    const por = new Map();
+    SV[s].eventos.forEach((e) => {
+      if (e.p !== p || (c && e.c !== c)) return;
+      const x = por.get(e.a) || { alerta: e.a, total: 0, k: {} }; x.total++; x.k[e.c] = (x.k[e.c] || 0) + 1; por.set(e.a, x);
+    });
+    return [...por.values()].sort((a, b) => b.total - a.total || a.alerta.localeCompare(b.alerta)).slice(0, 10);
+  };
+  const pintarTop = (cont, s, p, c) => {
+    const lista = topAlertas(s, p, c), mx = Math.max(1, ...lista.map((x) => x.total)), P = SV[s].periodos[p];
+    const base = c ? (P.criticidad[c] || 0) : P.total, ejec = D.estilo === 'ejecutiva';
+    const filas = lista.map((x) => {
+      const fila = document.createElement('div'), w = Math.max(x.total / mx * 100, 0.8).toFixed(2) + '%';
+      if (!ejec) fila.className = 'hrow';
+      fila.dataset.tip = `${x.alerta}\n${num(x.total)} eventos\nClic para verlos`;
+      const seg = CRIT5.filter((k) => x.k[k]).map((k) => `<i class="k-${k}${k === c ? ' vis' : ''}" data-crit="${k}" style="flex:${x.k[k]} 0 0${ejec ? ';width:auto' : ''}"></i>`).join('');
+      fila.innerHTML = ejec ? `<span class="t"></span><u><span style="--w:0%">${seg}</span></u><b>${num(x.total)}</b>`
+        : `<div class="t"></div><div class="track"><span class="gw" style="--w:0%">${seg}</span></div><div class="v">${num(x.total)}<small>${base ? Math.round(x.total / base * 100) : 0} %</small></div>`;
+      $('.t', fila).textContent = x.alerta;
+      fila.onclick = () => verDetalle({ s, p, c, a: x.alerta });
+      requestAnimationFrame(() => requestAnimationFrame(() => $('[style*="--w"]', fila).style.setProperty('--w', w)));
+      return fila;
+    });
+    if (!filas.length) { const v = document.createElement('p'); v.className = 'vacio'; v.textContent = 'Sin eventos con este filtro.'; filas.push(v); }
+    cont.classList.add('re'); cont.replaceChildren(...filas);
+  };
+
+  // estado de cada diapositiva: periodo (por defecto el actual) y criticidad (ninguna)
+  function actualizar(sl) {
+    const per = $('.per', sl); if (!per) return;
+    const s = per.dataset.s, P = SV[s]?.periodos; if (!P) return;
+    const p = +($('button.on', per)?.dataset.p ?? P.length - 1), c = $('.leyenda button.on', sl)?.dataset.c || null, ult = p === P.length - 1;
+    $$('[data-stat]', sl).forEach((el) => {
+      const v = c ? (P[p].criticidad[c] || 0) : P[p].total, t = num(v);
+      if (el.textContent === t) return;
+      if (quieto) { el.textContent = t; return; }
+      const de = parseFloat(el.textContent.replace(/\./g, '')) || 0, t0 = performance.now(), ficha = (el._f = (el._f || 0) + 1);
+      const paso = (ts) => { if (el._f !== ficha) return; const k = Math.min(1, (ts - t0) / 600); el.textContent = k < 1 ? num(de + (v - de) * (1 - Math.pow(1 - k, 3))) : t; if (k < 1) requestAnimationFrame(paso); };
+      requestAnimationFrame(paso);
+    });
+    $$('[data-stat-lbl]', sl).forEach((el) => {
+      el.dataset.base ??= el.textContent;
+      el.textContent = ult && !c ? el.dataset.base : el.dataset.fmt.replace('{p}', P[p].corta).replace('{c}', c ? ` · ${c.toLowerCase()}` : '');
+    });
+    $$('[data-pct]', sl).forEach((el) => { el.textContent = P[p].total ? `${Math.round((P[p].criticidad[el.dataset.pct] || 0) / P[p].total * 100)} %` : '0 %'; });
+    $$('[data-pc]', sl).forEach((el) => el.classList.toggle('sel', +el.dataset.pc === p && !ult));
+    $$('.colx span', sl).forEach((el, i) => el.classList.toggle('act', i === p));
+    const top = $('[data-top]', sl);
+    if (top && hay(s)) pintarTop(top, s, p, c);
+  }
+  $$('.per').forEach((per) => {
+    const sl = per.closest('.slide');
+    if (PDF || !SV[per.dataset.s] || ($('[data-top]', sl) && !hay(per.dataset.s))) { per.hidden = true; return; }
+    $$('button', per).forEach((b) => { b.onclick = () => { $$('button', per).forEach((x) => x.classList.toggle('on', x === b)); actualizar(sl); }; });
+    $$('.col', sl).forEach((col) => { col.onclick = (ev) => { if (ev.target.closest('[data-det]')) return; $$('button', per)[+col.dataset.pc]?.click(); }; });
   });
 
   // ---------- boletín ampliado

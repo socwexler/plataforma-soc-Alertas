@@ -81,6 +81,9 @@ def html(informe, metricas: dict, informe_id: int | None = None, pdf: bool = Fal
     datos = {
         "mapa": mapa, "informe_id": informe_id, "estilo": estilo, "archivo": f"{'Informe_ejecutivo' if ejec else 'Presentacion'}_{cl.codigo}_{ctx['titulo_mes'].replace(' ', '_')}.pdf",
         "pie": f"INFORME {ctx['servicios_txt']} · {cl.codigo} · {ctx['periodo']}".upper(),
+        # para cambiar de periodo, filtrar por criticidad y ver el detalle (los finales anteriores no traen eventos)
+        "serv": {s: {"periodos": [{k: p[k] for k in ("corta", "etiqueta", "total", "criticidad")} for p in sv["d"]["periodos"]],
+                     "eventos": sv["d"].get("eventos")} for s, sv in ctx["serv"].items()},
     }
     extra = ejecutivo.armar(informe, ctx) if ejec else {}
     return _env.get_template("ejecutiva.html" if ejec else "presentacion.html").render(

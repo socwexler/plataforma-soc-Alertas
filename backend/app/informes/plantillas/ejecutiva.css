@@ -125,3 +125,12 @@ body.oscuro .agenda .n { color: var(--bg); -webkit-text-stroke-color: #3a3f50; }
 body.oscuro .clogo { border-color: transparent; }
 body.oscuro .linea-max { color: #ff8aa6; }
 body.oscuro #index, body.oscuro #notes { background: #151823; color: var(--text); border-color: var(--line2); } body.oscuro #index a { color: var(--text); }
+
+/* interacción (la base está en presentacion.css) */
+.ley button { all: unset; cursor: pointer; display: inline-flex; align-items: center; padding: 5px 14px; border-radius: 99px; border: 1px solid var(--line); font-size: 16px; color: var(--muted); transition: .25s; }
+.ley button:hover, .ley button.on, .ley button:focus-visible { color: var(--text); border-color: var(--k); background: var(--panel2); }
+.tj .ctl { margin-bottom: 14px; } .tj .ctl .ley { margin-top: 0; }
+.per { background: var(--panel2); }
+#det { background: #fff; box-shadow: -20px 0 50px rgba(0,0,0,.12); }
+body.oscuro #det { background: #151823; box-shadow: -30px 0 60px rgba(0,0,0,.45); }
+.chip-top b span { display: inline; font: inherit; color: inherit; }

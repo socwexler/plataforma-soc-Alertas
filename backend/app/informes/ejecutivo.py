@@ -77,9 +77,6 @@ def armar(informe, ctx: dict) -> dict:
             "max_semana": max(d.get("por_semana") or [1]) or 1,
             "dias": [{**x, "num": int(x["dia"][8:]), "mes": MESES[int(x["dia"][5:7]) - 1], "finde": date.fromisoformat(x["dia"]).weekday() >= 5} for x in d.get("por_dia", [])],
             "anexo": [casos[i:i + FILAS_ANEXO] for i in range(0, len(casos), FILAS_ANEXO)],
-            # solo si está activado en Configuración y el informe conserva el texto de tiempos
-            "sla": pct(sv["actual"]["dentro_sla"], sv["actual"]["con_tiempo"]) if ctx["mostrar_tiempos"] and sv["actual"]["con_tiempo"] and (ctx["t"].get(f"tiempos_{s}") or "").strip() else None,
-            "sla_f": sv["actual"]["dentro_sla"] / sv["actual"]["con_tiempo"] if sv["actual"]["con_tiempo"] else 0,
             # pocos destacados: van en la misma página que los pendientes
             "juntos": 0 < len(sv["d"]["destacados"]) <= 4 and bool(d.get("sin_respuesta")),
             "retro_f": sv["actual"]["con_retro"] / sv["actual"]["total"] if sv["actual"]["total"] else 0,

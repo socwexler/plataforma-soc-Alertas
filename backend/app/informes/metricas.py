@@ -43,8 +43,8 @@ def _periodo(db: Session, base: list, ini: date, fin: date) -> dict:
 
 
 _IP = re.compile(r"(?<![\d.])(?:\d{1,3}\.){3}\d{1,3}(?![\d.])")
-TRAMOS = [(15, "Hasta 15 min"), (30, "15 a 30 min"), (60, "30 a 60 min"), (120, "1 a 2 h"), (240, "2 a 4 h"), (None, "Más de 4 h")]
 MAX_ANEXO = 400
+MAX_EVENTOS = 6000   # eventos de los tres periodos en la presentación; con más, solo las cifras del periodo actual
 
 
 def _detalle(db: Session, F: list, ini: date, fin: date) -> dict:
@@ -52,7 +52,6 @@ def _detalle(db: Session, F: list, ini: date, fin: date) -> dict:
     casos = db.scalars(select(Caso).where(*F).order_by(Caso.fecha_bitacora, Caso.id)).unique().all()
     dias = {ini + timedelta(days=i): [0, 0] for i in range((fin - ini).days + 1)}
     horas, semana, tecnicas, origenes, equipos = [0] * 24, [0] * 7, Counter(), Counter(), Counter()
-    tiempos = Counter()
     for c in casos:
         if c.fecha_bitacora in dias:
             dias[c.fecha_bitacora][0] += 1
@@ -67,9 +66,6 @@ def _detalle(db: Session, F: list, ini: date, fin: date) -> dict:
             origenes[pais_es(g)] += 1
         for ip in dict.fromkeys(_IP.findall(c.reporting_ip or "")):
             equipos[ip] += 1
-        if c.fecha_evento and c.fecha_reporte:   # exacto, igual que el cumplimiento del objetivo
-            m = (c.fecha_reporte - c.fecha_evento).total_seconds() / 60
-            tiempos[next(et for tope, et in TRAMOS if tope is None or m <= tope)] += 1
     fila = lambda c: {  # noqa: E731
         "numero": c.numero, "fecha": c.fecha_bitacora.strftime("%d/%m/%Y") if c.fecha_bitacora else "", "alerta": " ".join(c.alerta.split()),
         "criticidad": c.criticidad, "tactica": c.tactica.nombre if c.tactica else "", "estado": c.estado, "glpi": c.glpi_ticket_id}
@@ -77,10 +73,23 @@ def _detalle(db: Session, F: list, ini: date, fin: date) -> dict:
     return {
         "por_dia": [{"dia": d.isoformat(), "total": v[0], "altas": v[1]} for d, v in dias.items()],
         "por_hora": horas, "por_semana": semana, "tecnicas": top(tecnicas), "origenes": top(origenes), "equipos": top(equipos),
-        "tiempos": [{"nombre": et, "total": tiempos[et]} for _t, et in TRAMOS],
         "sin_respuesta": [fila(c) for c in casos if c.estado == "SIN_RETRO"][:60],
         "casos": [fila(c) for c in casos[:MAX_ANEXO]], "casos_total": len(casos),
     }
+
+
+def _eventos(db: Session, base: list, periodos: list) -> list[dict] | None:
+    """Eventos de los tres periodos para filtrar y ver el detalle en la presentación (lo mismo que ve el cliente en el
+    anexo; sin tiempos ni datos internos). p = índice del periodo. Se congela con el informe final."""
+    F = [*base, *_rango(periodos[0][0], periodos[-1][1])]
+    if db.scalar(select(func.count()).select_from(Caso).where(*F)) > MAX_EVENTOS:
+        return None
+    salida = []
+    for c in db.scalars(select(Caso).where(*F).order_by(Caso.fecha_bitacora, Caso.id)).unique():
+        p = next(i for i, (a, b) in enumerate(periodos) if a <= c.fecha_bitacora <= b)
+        salida.append({"p": p, "n": c.numero, "f": c.fecha_bitacora.strftime("%d/%m/%Y"), "a": " ".join(c.alerta.split()),
+                       "c": c.criticidad or "Sin", "t": c.tactica.nombre if c.tactica else "Sin táctica", "e": c.estado})
+    return salida
 
 
 def calcular(db: Session, cliente: Cliente, inicio: date) -> dict:
@@ -115,13 +124,13 @@ def calcular(db: Session, cliente: Cliente, inicio: date) -> dict:
             "top_alertas": top_alertas,
             "destacados": destacados,
             "detalle": _detalle(db, F, ini_actual, fin_actual),
+            "eventos": _eventos(db, base, periodos),
             "tacticas": [{"tactica": t, "valores": [p["tacticas"].get(t, 0) for p in filas]} for t in nombres_tac],
         }
     return {
         "periodos": [{"inicio": i.isoformat(), "fin": f.isoformat(), "etiqueta": etiqueta(i, f),
                       "corta": etiqueta_corta(i, f)} for i, f in periodos],
         "sla": settings.sla_objetivos,
-        "mostrar_tiempos": settings.mostrar_tiempos,   # queda fijado al marcar el informe como final
         "fuente_siem": cliente.fuente_siem,            # igual: el nombre del SIEM en el informe final no cambia
         "servicios": servicios,
         "calculado_en": datetime.now(TZ).isoformat(timespec="minutes"),

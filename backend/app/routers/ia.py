@@ -56,14 +56,11 @@ Reglas:
 
 def _contexto_informe(inf: Informe, m: dict, claves: list[str]) -> dict:
     an = inf.anexos or {}
-    tiempos = bool(m.get("mostrar_tiempos"))
     servicios = {}
     for s, d in m["servicios"].items():
         servicios[s] = {
             "periodos": [{"periodo": p["corta"], "eventos": p["total"], "por_criticidad": p["criticidad"],
-                          "con_retroalimentacion": p["con_retro"], "sin_retroalimentacion": p["sin_retro"],
-                          **({"tiempo_mediano_min": p["mediana_minutos"], "dentro_del_objetivo": p["dentro_sla"], "con_tiempo": p["con_tiempo"]}
-                             if tiempos else {})} for p in d["periodos"]],
+                          "con_retroalimentacion": p["con_retro"], "sin_retroalimentacion": p["sin_retro"]} for p in d["periodos"]],
             "top_alertas": [{"alerta": x["alerta"], "eventos": x["total"], "criticidad": x["criticidad"]} for x in d["top_alertas"]],
             "eventos_alta_o_critica": len(d["destacados"]),
             "tacticas_mitre_por_periodo": [{"tactica": t["tactica"], "eventos": t["valores"]} for t in d["tacticas"][:8]],
@@ -117,7 +114,7 @@ def textos_informe(iid: int, datos: PedidoInforme, db: Session = Depends(get_db)
     if inf.estado == "FINAL":
         raise HTTPException(409, "El informe está marcado como final; vuelva a borrador para modificarlo")
     m = mt.calcular(db, inf.cliente, inf.periodo_inicio)
-    ocultas = {"objetivo", "alcance"} | ({"tiempos_SOC", "tiempos_NOC"} if not m.get("mostrar_tiempos") else set())
+    ocultas = {"objetivo", "alcance"}
     claves = [k for k in (datos.claves or CLAVES) if k in CLAVES and (datos.claves or k not in ocultas) and (inf.textos or {}).get(k, "").strip()]
     if not claves:
         raise HTTPException(422, "No hay textos para mejorar: genere primero los textos del informe")

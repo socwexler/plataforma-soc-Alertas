@@ -241,7 +241,7 @@ En el menú **Informes**: elija el cliente y el periodo, y pulse **Crear informe
 ### Qué se calcula solo, desde la bitácora
 
 - Eventos de los tres últimos periodos por criticidad (SOC y NOC por separado).
-- Retroalimentación del cliente y tiempos de notificación.
+- Retroalimentación del cliente. Los tiempos de notificación y el SLA se ven solo dentro de la plataforma (tablero y *SLA*), nunca en el informe.
 - Top 10 de alertas, eventos de criticidad alta o crítica y tácticas MITRE ATT&CK.
 
 ### Qué se carga en el editor del informe
@@ -354,14 +354,16 @@ Para enviar al cliente: fondo claro, con más detalle, en PDF o HTML (panel *Pre
 - **Contenido:** resumen con anillo de retroalimentación y alertas principales, comparativo de tres periodos, comportamiento por día, hora y día de la semana, alertas y técnicas, MITRE, origen y dispositivos, destacados y pendientes de respuesta, fuentes y EPS, mapas, puertos, IPS, boletines, actividades, recomendaciones y anexo con todos los eventos (hasta 400).
 - **Actividades y pendientes:** se registran en el informe (frente, responsable, avance, compromiso). Las que no estén al 100 % pasan al informe siguiente.
 - No lleva paneles laterales de texto: las gráficas y tablas ocupan toda la hoja. Los textos de resumen y MITRE se siguen usando en el Word y en la presentación interactiva.
-- Los **tiempos de notificación y el SLA** no se muestran, salvo que se active *Configuración → General → Mostrar tiempos…* (y el informe conserve el texto *Tiempos de notificación*). Aplica a la presentación ejecutiva, al Word y a su PDF, y queda fijado al marcar el informe como final.
+- Los **tiempos de notificación y el SLA nunca se muestran al cliente**: ni en las presentaciones, ni en el Word, ni en sus PDF, tampoco en informes finales anteriores que los tenían activados (decisión del 2026-12-18; la opción de Configuración se quitó).
+- **Interacción (las dos presentaciones):** en *Eventos por criticidad* y *Alertas* se elige el periodo (pestañas o clic en la columna) y se filtra por criticidad (clic en la leyenda): las cifras, el porcentaje y el top de alertas se recalculan con animación. Clic en una barra, una celda de la tabla, una alerta o una táctica MITRE abre a la derecha el detalle de esos eventos (número, fecha, alerta, criticidad y estado; hasta 300). Funciona sin conexión, también en el HTML descargado. En el PDF todo queda en el periodo actual y sin controles.
+- Para eso el informe guarda los eventos de los tres periodos (hasta 6.000 por servicio; con más, sin detalle ni recálculo del top) y se congelan con el final. Un final anterior a este cambio se ve igual que antes, sin el detalle.
 - Las secciones sin datos se omiten. Un informe final congelado antes de la versión 0012 no tiene comportamiento, origen, pendientes ni anexo; vuelva a borrador para incluirlos.
 
 ### Presentación interactiva
 
 - Para exponer en reunión: fondo oscuro y animada. *Ver* la abre en el navegador; *Descargar HTML* entrega un solo archivo que se abre con doble clic; *Descargar PDF* la exporta con cada diapositiva en su estado final.
 - **Teclas:** ← → avanzar, `I` índice, `N` notas del presentador (los textos del informe), `F` pantalla completa.
-- **Interacción:** clic en una criticidad para resaltarla, clic en la agenda para ir a una sección, clic en un boletín para ampliarlo, ayuda al pasar el cursor.
+- **Interacción:** periodo, filtro por criticidad y detalle de eventos (ver la presentación ejecutiva), clic en la agenda para ir a una sección, clic en un boletín para ampliarlo, ayuda al pasar el cursor. `Esc` cierra el detalle.
 - **Mapa:** ubica los países del anexo (`informes/mapa.py`), con pestañas Entrantes/Salientes, zoom y arrastre. El PDF trae un mapa por sentido. Un país sin ubicación conocida se lista al lado.
 - **El fondo del mapa se carga de Internet** (NASA GIBS y OpenStreetMap, sin clave) desde el navegador de quien presenta, y desde el servidor para el PDF. Solo se piden imágenes del mundo; no se envían datos del cliente. Sin conexión quedan las ubicaciones sobre una cuadrícula. Se cambia o desactiva con `MAPA_BASE`, `MAPA_LINEAS`, `MAPA_ATRIBUCION`.
 - **Ficha del cliente:** en **Clientes**, al hacer clic en una fila se abre una sola ventana con todo: datos y logo, contrato con PMO y documentos, correos de las alertas, conexiones (fuente de los anexos, GLPI, SharePoint, Zabbix) y los portales de Zabbix que van en el informe. Un solo *Guardar cambios* envía lo que cambió; si algo no se puede guardar, lo demás sí y el motivo sale en su recuadro. El logo y los documentos se guardan al cargarlos. Al cerrar con cambios sin guardar, avisa. Deshabilitar y eliminar (Líder y Administrador) están abajo a la izquierda. El CISO la ve solo para consulta. La lista tiene buscador y muestra qué le falta a cada cliente (correos, GLPI, Zabbix).
