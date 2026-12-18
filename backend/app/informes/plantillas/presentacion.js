@@ -138,7 +138,13 @@
   const hay = (s) => Array.isArray(SV[s]?.eventos);
   const det = $('#det'), detT = det && $('tbody', det);
   const cerrarDet = () => det?.classList.remove('open');
+  const cabeza = (cols) => {   // el mismo panel muestra eventos o portales
+    const tr = document.createElement('tr');
+    cols.forEach(([t, n]) => { const th = document.createElement('th'); th.textContent = t; if (n) th.className = 'n'; tr.append(th); });
+    $('thead', det).replaceChildren(tr);
+  };
   const verDetalle = (f) => {
+    cabeza([['Número'], ['Fecha'], ['Alerta'], ['Criticidad'], ['Estado']]); det.classList.toggle('pw', false);
     const s = SV[f.s], P = s.periodos, ev = s.eventos.filter((e) => (f.p == null || e.p === f.p) && (!f.c || e.c === f.c) && (!f.a || e.a === f.a) && (!f.t || e.t === f.t));
     $('#det-k').textContent = `${f.s} · ${f.p == null ? 'tres periodos' : P[f.p].etiqueta}${f.c && (f.a || f.t) ? ' · ' + f.c.toLowerCase() : ''}`;
     $('#det-t').textContent = f.a || f.t || (f.c ? `Criticidad ${f.c.toLowerCase()}` : 'Todos los eventos');
@@ -173,8 +179,60 @@
       }
       el.onclick = (ev) => { ev.stopPropagation(); verDetalle(f); };
     });
-    addEventListener('pointerdown', (ev) => { if (det.classList.contains('open') && !ev.target.closest('#det, [data-det], .hb > div, .hrow')) cerrarDet(); });
+    addEventListener('pointerdown', (ev) => { if (det.classList.contains('open') && !ev.target.closest('#det, [data-det], [data-portales], .hb > div, .hrow')) cerrarDet(); });
   }
+
+  // ---------- portales web: en la diapositiva va el top de cada tipo; «Ver todos» abre la lista completa
+  const PW = D.portales || [], NOM_PW = { externo: 'Externos', interno: 'Internos', otro: 'Sin clasificar' };
+  const pc2 = (v) => v.toFixed(2).replace('.', ',') + ' %';
+  let pwK = '', pwQ = '';
+  const pintarPortales = () => {
+    const q = pwQ.trim().toLowerCase(), base = PW.filter((x) => !pwK || x.k === pwK);
+    const lista = base.filter((x) => !q || x.n.toLowerCase().includes(q));
+    $('#det-t').textContent = pwK ? (pwK === 'otro' ? 'Portales sin clasificar' : `Portales ${NOM_PW[pwK].toLowerCase()}`) : 'Todos los portales';
+    $('#det-r b').textContent = `${num(base.length)} ${base.length === 1 ? 'portal' : 'portales'} · promedio ${pc2(base.reduce((a, x) => a + x.d, 0) / (base.length || 1))}`;
+    $$('#det-r .per button').forEach((b) => b.classList.toggle('on', b.dataset.k === pwK));
+    const tipos = new Set(PW.map((x) => x.k)).size > 1;
+    cabeza([['Portal'], ...(tipos && !pwK ? [['Tipo']] : []), ['Disponibilidad'], ['Caídas', 1], ['Sin servicio', 1]]);
+    detT.replaceChildren(...lista.map((x) => {
+      const tr = document.createElement('tr');
+      const td = (v, c) => { const e = document.createElement('td'); if (c) e.className = c; if (v != null) e.textContent = v; tr.append(e); return e; };
+      td(x.n);
+      if (tipos && !pwK) td({ externo: 'Externo', interno: 'Interno' }[x.k] || 'Sin clasificar');
+      const d = td(null, 'pd'), bar = document.createElement('span'), b = document.createElement('b');
+      bar.className = 'pbar';
+      [[x.d, 'ok'], [100 - x.d, 'mal']].forEach(([v, c]) => {
+        if (v > 0) { const i = document.createElement('i'); i.className = c; i.style.flex = `${Math.max(v, c === 'mal' ? 0.6 : 0)} 0 0`; bar.append(i); }
+      });
+      b.textContent = pc2(x.d); d.append(bar, b);
+      td(x.c ? num(x.c) : '–', 'n'); td(x.s || '–', 'n');
+      return tr;
+    }));
+    $('#det-mas').textContent = lista.length ? '' : 'Ningún portal coincide con la búsqueda.';
+  };
+  const verPortales = (k) => {
+    pwK = k; pwQ = '';
+    $('#det-k').textContent = 'Disponibilidad de portales web';
+    const r = $('#det-r'); r.replaceChildren(document.createElement('b'));
+    const tipos = [...new Set(PW.map((x) => x.k))];
+    if (tipos.length > 1) {
+      const g = document.createElement('div'); g.className = 'per'; g.setAttribute('role', 'group'); g.setAttribute('aria-label', 'Tipo de portal');
+      [['', 'Todos', PW.length], ...tipos.map((t) => [t, NOM_PW[t], PW.filter((x) => x.k === t).length])].forEach(([kk, t, c]) => {
+        const b = document.createElement('button'); b.dataset.k = kk; b.textContent = `${t} ${num(c)}`;
+        b.onclick = () => { pwK = kk; pintarPortales(); }; g.append(b);
+      });
+      r.append(g);
+    }
+    const inp = document.createElement('input'); inp.type = 'search'; inp.placeholder = 'Buscar portal'; inp.className = 'buscar';
+    inp.oninput = () => { pwQ = inp.value; pintarPortales(); }; r.append(inp);
+    det.classList.toggle('pw', true);
+    pintarPortales();
+    det.classList.add('open'); $('#tip').classList.toggle('on', false); $('#det-x').focus();
+  };
+  $$('[data-portales]').forEach((b) => {
+    if (PDF || !det || !PW.length) { b.hidden = true; return; }
+    b.onclick = (ev) => { ev.stopPropagation(); verPortales(b.dataset.portales); };
+  });
 
   // top de alertas recalculado para el periodo y la criticidad elegidos
   const topAlertas = (s, p, c) => {

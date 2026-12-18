@@ -15,7 +15,7 @@ from markupsafe import Markup
 
 from ..config import settings
 from . import ejecutivo
-from .contenido import CRITS, armar
+from .contenido import CRITS, armar, grupos_portales
 from .convertidor import html_a_pdf
 from .mapa import ORIGEN, ubicar
 
@@ -84,6 +84,9 @@ def html(informe, metricas: dict, informe_id: int | None = None, pdf: bool = Fal
         # para cambiar de periodo, filtrar por criticidad y ver el detalle (los finales anteriores no traen eventos)
         "serv": {s: {"periodos": [{k: p[k] for k in ("corta", "etiqueta", "total", "criticidad")} for p in sv["d"]["periodos"]],
                      "eventos": sv["d"].get("eventos")} for s, sv in ctx["serv"].items()},
+        # todos los portales web, para «Ver todos» (en la diapositiva solo va el top de cada tipo)
+        "portales": [{"n": x["corto"], "k": gr["clave"], "d": x["disponibilidad"], "c": x.get("caidas") or 0, "s": x.get("tiempo_caido") or ""}
+                     for gr in grupos_portales(ctx["portales"]) for x in gr["todos"]],
     }
     extra = ejecutivo.armar(informe, ctx) if ejec else {}
     return _env.get_template("ejecutiva.html" if ejec else "presentacion.html").render(

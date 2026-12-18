@@ -82,7 +82,27 @@ for (const e of ["interactiva", "ejecutiva"]) {
   const h = await html(e);
   ver(`presentación ${e}: secciones nuevas`, h.includes("Eventos NOC · Zabbix") && h.includes("Disponibilidad de portales web") && h.includes("Fuentes NOC") && h.includes("srv-linux-1 · El host se reinició"), e);
   ver(`presentación ${e}: disponibilidad con coma`, h.includes("99,60 %") && h.includes("100,00 %"), e);
+  // portales: un panel por tipo con su «Ver todos», y la lista completa en los datos de la página
+  ver(`presentación ${e}: portales externos e internos`, h.includes("Portales externos") && h.includes("Portales internos")
+    && h.includes('data-portales="externo"') && h.includes('data-portales="interno"'), e);
+  const D = JSON.parse(/<script type="application\/json" id="datos">([\s\S]*?)<\/script>/.exec(h)[1]);
+  ver(`presentación ${e}: lista completa de portales sin «(externo)» en el nombre`,
+    D.portales.map(x => `${x.k}:${x.n}:${x.d}`).join("|") === "externo:Portal Clientes:99.6|externo:Intranet:99.73|interno:Portal Clientes:100", D.portales);
+  ver(`presentación ${e}: el JS abre la lista de portales`, h.includes("verPortales") && h.includes("Buscar portal"), e);
 }
+// top 15 por tipo, del menos disponible al más; el tipo sale del disparador o, si no lo dice, del nombre
+const TOP = `
+import json
+from app.informes.contenido import grupos_portales
+pw = {"portales": [{"nombre": f"Ext {i:02d}", "disparador": 'MONITOREO EXTERNO - Indisponibilidad del servicio web - "x"', "disponibilidad": 100 - i / 10} for i in range(20)]
+      + [{"nombre": f"Int {i} (interno)", "disparador": "Indisponibilidad del servicio web", "disponibilidad": 99.0 + i / 10} for i in range(3)]
+      + [{"nombre": "Suelto", "disparador": "Indisponibilidad del servicio web", "disponibilidad": 50.0}]}
+g = grupos_portales(pw)
+s = grupos_portales({"portales": [{"nombre": "Solo", "disparador": "", "disponibilidad": 99.5}]})
+print(json.dumps([[x["clave"], x["titulo"], x["total"], len(x["top"]), x["top"][0]["corto"], x["top"][-1]["corto"]] for x in g] + [s[0]["titulo"], grupos_portales(None)], separators=(",", ":")))`;
+ver("portales: top 15 por tipo, del menos disponible al más", py(TOP) === JSON.stringify([
+  ["externo", "Portales externos", 20, 15, "Ext 19", "Ext 05"], ["interno", "Portales internos", 3, 3, "Int 0", "Int 2"],
+  ["otro", "Sin clasificar", 1, 1, "Suelto", "Suelto"], "Portales web", []]), py(TOP));
 const W = `
 import io, sys
 from docx import Document

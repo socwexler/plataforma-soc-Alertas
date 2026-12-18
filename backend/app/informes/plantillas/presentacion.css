@@ -310,3 +310,23 @@ body.claro #notes { color: #cfd6e6; }
 #det-mas { color: var(--muted); font-size: 14px; }
 body.claro #det { background: #fff; box-shadow: -20px 0 50px rgba(16,24,48,.14); }
 body.pdf #det, body.pdf .per { display: none !important; }
+
+/* portales web: top de cada tipo en la diapositiva y «Ver todos» en el panel lateral */
+.panel h3 .der { display: inline-flex; gap: 14px; align-items: baseline; }
+.ver { all: unset; cursor: pointer; font: 600 14px Sora; letter-spacing: 0; color: var(--red); border: 1px solid var(--red); border-radius: 99px; padding: 5px 14px; white-space: nowrap; transition: background .25s, color .25s; }
+.ver:hover, .ver:focus-visible { background: var(--red); color: #fff; }
+.ver[hidden] { display: none; }
+.hbars.den { gap: 7px; }
+.hbars.den .hrow { grid-template-columns: var(--et) 1fr 100px; gap: 14px; padding: 2px 6px; }
+.hbars.den .t { font-size: 17px; -webkit-line-clamp: 1; }
+.hbars.den .track { height: 18px; border-radius: 6px; }
+.hbars.den .v { font-size: 17px; text-align: right; }
+#det.pw #det-r b { flex-basis: 100%; }
+#det .buscar { margin-left: auto; font: 400 15px Aspekta; color: var(--text); background: var(--panel); border: 1px solid var(--line2); border-radius: 99px; padding: 7px 16px; width: 230px; outline: none; }
+#det .buscar:focus { border-color: var(--red); }
+#det .per button { font-size: 14px; padding: 5px 14px; }
+.pd { display: flex; align-items: center; gap: 12px; white-space: nowrap; }
+.pbar { display: flex; gap: 2px; width: 150px; height: 10px; border-radius: 5px; overflow: hidden; background: var(--panel); flex: none; }
+.pbar i { display: block; height: 100%; } .pbar .ok { background: #2bb673; } .pbar .mal { background: #ff2d5f; }
+.pd b { font: 600 15px Sora; font-variant-numeric: tabular-nums; }
+body.pdf .ver { display: none !important; }

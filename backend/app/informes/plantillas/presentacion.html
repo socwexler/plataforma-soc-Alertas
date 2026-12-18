@@ -217,14 +217,16 @@
 </section>
 {% endif %}
 
-{% if portales %}{% for grupo in portales.portales | batch(16) %}
-<section class="slide" data-title="Disponibilidad de portales web{% if not loop.first %} ({{ loop.index }}){% endif %}" data-notes="{{ t.portales }}">
+{% if portales %}{% set gp = portales_grupos %}
+<section class="slide" data-title="Disponibilidad de portales web" data-notes="{{ t.portales }}">
   {{ cab('Eventos de interés', 'Disponibilidad', 'de portales web') }}
-  <div class="cuerpo"><div class="stackv">{% if loop.first %}<div class="story lead2" data-fit data-a style="--d:2">{{ parrafos(t.portales) }}</div>{% endif %}
-    <div class="hbars" style="--et:560px">{% for x in grupo %}<div class="hrow" data-a style="--d:{{ loop.index + 2 }}" data-tip="{{ x.nombre }}&#10;Disponible el {{ ('%.2f' % x.disponibilidad) | replace('.', ',') }} %{% if x.caidas %}&#10;{{ x.caidas }} caídas · {{ x.tiempo_caido }} sin servicio{% endif %}"><div class="t">{{ x.nombre }}</div><div class="track"><span class="gw" style="--w:100%"><i style="--k:#2bb673;flex:{{ x.disponibilidad }} 0 0"></i>{% if x.problemas %}<i style="--k:#ff2d5f;flex:{{ [x.problemas, 0.4] | max }} 0 0"></i>{% endif %}</span></div><div class="v">{{ ('%.2f' % x.disponibilidad) | replace('.', ',') }} %</div></div>{% endfor %}</div>
+  <div class="cuerpo"><div class="stackv"><div class="story lead2" data-fit data-a style="--d:2">{{ parrafos(t.portales) }}</div>
+    <div class="lay pw" style="grid-template-columns:repeat({{ gp | length }},minmax(0,1fr))">{% for g in gp %}<div class="panel" data-a style="--d:{{ loop.index + 2 }}">
+      <h3><span>{{ g.titulo }}</span><span class="der"><small>{% if g.total > g.top | length %}top {{ g.top | length }} de {{ n(g.total) }}{% else %}{{ n(g.total) }} {{ 'portal' if g.total == 1 else 'portales' }}{% endif %} · promedio {{ ('%.2f' % g.promedio) | replace('.', ',') }} %{% if pdf and g.total > g.top | length %} · todos en el anexo{% endif %}</small>{% if not pdf %}<button class="ver" data-portales="{{ g.clave }}">Ver todos</button>{% endif %}</span></h3>
+      <div class="hbars den" style="--et:{{ '46%' if gp | length > 1 else '520px' }}">{% for x in g.top %}<div class="hrow" data-tip="{{ x.nombre }}&#10;Disponible el {{ ('%.2f' % x.disponibilidad) | replace('.', ',') }} %{% if x.caidas %}&#10;{{ x.caidas }} {{ 'caída' if x.caidas == 1 else 'caídas' }} · {{ x.tiempo_caido }} sin servicio{% endif %}"><div class="t">{{ x.corto }}</div><div class="track"><span class="gw" style="--w:100%"><i style="--k:#2bb673;flex:{{ x.disponibilidad }} 0 0"></i>{% if x.problemas %}<i style="--k:#ff2d5f;flex:{{ [x.problemas, 0.4] | max }} 0 0"></i>{% endif %}</span></div><div class="v">{{ ('%.2f' % x.disponibilidad) | replace('.', ',') }} %</div></div>{% endfor %}</div>
+    </div>{% endfor %}</div>
   </div></div>
 </section>
-{% endfor %}
 {% if portales.indisponibilidad %}
 <section class="slide" data-title="Indisponibilidades de portales web" data-notes="{{ t.portales }}">
   {{ cab('Eventos de interés', 'Indisponibilidades', 'de portales web') }}

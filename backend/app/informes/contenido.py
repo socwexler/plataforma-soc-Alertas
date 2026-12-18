@@ -1,4 +1,5 @@
 """Arma el contenido del informe (secciones, números, gráficos) que comparten el PDF y el PPTX."""
+import re
 from datetime import date
 
 from . import graficos_svg as g
@@ -8,6 +9,41 @@ from .textos import CLAVES, n, pct
 
 CRITS = ["Baja", "Media", "Alta", "Crítica"]
 NOMBRE_SERVICIO = {"SOC": "Monitoreo de eventos de seguridad 7x24 (SOC)", "NOC": "Monitoreo de infraestructura 7x24 (NOC)"}
+
+# Portales web de Zabbix: en las presentaciones va el top de cada tipo y el resto se ve con «Ver todos»
+TOP_PORTALES = 15
+_TIPO_DISPARADOR = re.compile(r"monitoreo\s+(externo|interno)", re.I)
+_SUFIJO_TIPO = re.compile(r"\s*\((externo|interno)\)\s*$", re.I)
+TIPOS_PORTAL = (("externo", "Portales externos"), ("interno", "Portales internos"), ("otro", "Sin clasificar"))
+
+
+def tipo_portal(p: dict) -> str:
+    """externo, interno u otro: según el disparador de Zabbix («MONITOREO EXTERNO - …») o, si no lo dice, el nombre («… (interno)»)."""
+    m = _TIPO_DISPARADOR.search(p.get("disparador") or "") or _SUFIJO_TIPO.search(p.get("nombre") or "")
+    return m.group(1).lower() if m else "otro"
+
+
+def nombre_corto_portal(p: dict) -> str:
+    """El nombre sin «(externo)» ni «(interno)», que ya dice el grupo."""
+    return _SUFIJO_TIPO.sub("", p.get("nombre") or "") or p.get("nombre") or ""
+
+
+def grupos_portales(pw: dict | None) -> list[dict]:
+    """Portales por tipo, del menos disponible al más; `top` son los que se ven en la diapositiva y `todos`, el resto con ellos."""
+    if not pw or not pw.get("portales"):
+        return []
+    por = {k: [] for k, _ in TIPOS_PORTAL}
+    for x in pw["portales"]:
+        por[tipo_portal(x)].append({**x, "corto": nombre_corto_portal(x)})
+    hay = [t for t in TIPOS_PORTAL if por[t[0]]]
+    salida = []
+    for k, t in hay:
+        lista = sorted(por[k], key=lambda x: (x["disponibilidad"], x["corto"].lower()))
+        solo = k == "otro" and len(hay) == 1     # ningún portal dice si es externo o interno
+        salida.append({"clave": k, "titulo": "Portales web" if solo else t, "total": len(lista),
+                       "promedio": round(sum(x["disponibilidad"] for x in lista) / len(lista), 2),
+                       "top": lista[:TOP_PORTALES], "todos": lista})
+    return salida
 
 
 def armar(informe, metricas: dict, svg: bool = False) -> dict:
@@ -125,6 +161,7 @@ def armar(informe, metricas: dict, svg: bool = False) -> dict:
         "noc_zabbix": nz, "fuentes_noc": fuentes_noc, "vpn": vpn,
         "noc_top": [{"nombre": f"{x['host']} · {x['alerta']}", "total": x["total"], "criticidad": x["criticidad"]} for x in (nz or {}).get("top") or []],
         "portales": portales if portales and portales.get("portales") else None,
+        "portales_grupos": grupos_portales(portales),
         "recomendaciones": [r.strip(" •-\t") for r in (tx.get("recomendaciones") or "").split("\n") if r.strip()],
         "generado": date.today().strftime("%d/%m/%Y"),
         "n": n, "pct": pct,
