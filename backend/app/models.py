@@ -536,6 +536,31 @@ class ClaveApi(Base):
     cliente: Mapped[Cliente | None] = relationship(lazy="joined")
 
 
+VISTAS_PANTALLA = ("mapa", "operacion", "pulso")
+
+
+class Pantalla(Base):
+    """Televisor del SOC: qué vistas muestra y su enlace de solo lectura (se guarda solo la huella)."""
+    __tablename__ = "pantallas"
+    __table_args__ = (CheckConstraint("segundos BETWEEN 10 AND 600", name="ck_pantalla_segundos"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    nombre: Mapped[str] = mapped_column(String(80))
+    huella: Mapped[str] = mapped_column(String(64), unique=True)
+    vistas: Mapped[list] = mapped_column(JSONB)
+    segundos: Mapped[int] = mapped_column(Integer, default=25)        # cuánto dura cada vista
+    # Modo visitas: el servidor no entrega nombres de clientes, SLA, tiempos ni títulos de alertas por tratar
+    visitas: Mapped[bool] = mapped_column(Boolean, default=False)
+    alerta_critica: Mapped[bool] = mapped_column(Boolean, default=True)
+    cliente_id: Mapped[int | None] = mapped_column(ForeignKey("clientes.id", ondelete="CASCADE"))  # NULL = todos
+    activa: Mapped[bool] = mapped_column(Boolean, default=True)
+    ultimo_uso: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    creada_por: Mapped[str] = mapped_column(String(120))
+    creado_en: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+    cliente: Mapped[Cliente | None] = relationship(lazy="joined")
+
+
 class Aviso(Base):
     """Cola de avisos internos por correo."""
     __tablename__ = "avisos"

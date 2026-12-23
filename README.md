@@ -14,6 +14,7 @@ Reemplaza la bitácora en Excel por una aplicación web con base de datos.
 - Tickets en GLPI 10 u 11: se crean al registrar el caso con sus evidencias, con reintento, seguimientos, estado según la retroalimentación, solución al cerrar y sincronización del estado.
 - **Alertas por tratar:** los tickets que el SIEM crea en GLPI por correo llegan a una bandeja; al reportarlos se crea el caso con el mismo ticket.
 - Tablero: casos por analista, criticidad por día, estados, tiempos de reporte y SLA, carga por hora, alertas y clientes.
+- **Pantallas del SOC:** vistas en movimiento para los televisores, con un enlace de solo lectura por pantalla y modo visitas.
 - Migraciones de esquema con Alembic: las actualizaciones no borran datos.
 
 **Fase 3 (esta versión):**
@@ -233,6 +234,24 @@ Menú **SLA por analista** (los mismos roles que el tablero). Con los filtros de
 - **Tabla por cliente.**
 
 Al hacer clic en un analista, estado, alerta o cliente se abre la lista de casos ya filtrada.
+
+## Pantallas del SOC (televisores)
+
+Vistas a pantalla completa que rotan solas y se actualizan cada 15 segundos. Se administran en *Configuración → Pantallas del SOC* (Líder SOC y Administrador).
+
+| Vista | Qué muestra |
+|---|---|
+| **Mapa de amenazas** | Globo con los países de la geolocalización de los casos de los últimos 30 días. Un caso nuevo lanza un arco hacia Colombia; si no hay nuevos, repasa los 40 más recientes con su fecha. |
+| **Operación en vivo** | Alertas por tratar, casos de hoy, cumplimiento y relojes del SLA, ritmo por día y últimos casos. Sin la bandeja de GLPI activa, los relojes se reemplazan por la criticidad. |
+| **Pulso de amenazas** | Radar de tácticas MITRE y alertas más repetidas: 30 días contra los 30 anteriores. |
+
+- **Un enlace por televisor:** *Agregar pantalla* entrega un enlace `/pantalla#pan_…` que se ve una sola vez. Se abre en el navegador del televisor y se presiona **F11**. No pide usuario y solo sirve para esa pantalla, no para el resto de la plataforma. *Nuevo enlace* invalida el anterior; también se puede deshabilitar o eliminar. La tabla muestra la última conexión.
+- **Qué no sale nunca:** analistas, IP, análisis, registros ni evidencias.
+- **Modo visitas:** el servidor deja de enviar los nombres de los clientes (pasan a «Cliente 3»), el SLA, los tiempos y los títulos de las alertas por tratar. Se activa desde la tabla, para que llegue solo al televisor, o con la tecla V en la pantalla. Si lo fijó el administrador, no se puede quitar desde el televisor.
+- **Alerta crítica:** al entrar un caso crítico, o una alerta crítica a la bandeja, ocupa la pantalla 9 segundos. No se repite al abrir la página ni con los casos importados.
+- **Teclas:** 1–3 o flechas cambian de vista, espacio pausa, C filtra por cliente (se quita a los 3 minutos), V visitas, A prueba la alerta crítica, S sonido, F pantalla completa. Se puede arrastrar el globo y hacer clic en un país o en una táctica.
+- **Cifras:** las mismas del tablero (casos vigentes, por fecha de bitácora). El mapa muestra casos reportados, no ataques en tiempo real; los casos sin un país reconocible no aparecen en él.
+- Si se pierde la conexión, conserva lo último y avisa desde qué hora. El sonido necesita un clic en la pantalla cada vez que se abre (lo exigen los navegadores).
 
 ## Informes mensuales
 
@@ -482,6 +501,7 @@ Menú *Configuración* (Líder SOC y Administrador). Lo guardado allí reemplaza
 - **GLPI** y **FortiSIEM:** conexión y prueba. En GLPI también se activa la bandeja *Alertas por tratar* y sus criterios. De FortiSIEM solo se prueba; los anexos se cargan por archivo.
 - **Asistente de IA:** Gemini (activar, URL, modelo, clave, máximo diario), prueba y medición de uso y aciertos. Ver *Asistente de IA (Gemini)*.
 - **Otras APIs:** registro y prueba de conexiones; usarlas requiere desarrollo.
+- **Pantallas del SOC:** televisores con su enlace. Ver *Pantallas del SOC*.
 - **Claves de acceso:** para que otro sistema consulte `GET /api/externo/casos` y `/api/externo/resumen` con la cabecera `X-Api-Key`. Solo lectura, con vencimiento, por cliente si se quiere y revocables. No entregan análisis ni registros.
 
 Seguridad:

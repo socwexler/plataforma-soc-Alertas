@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="robots" content="noindex" />
+    <title>Pantalla SOC · Wexler</title>
+    <link rel="stylesheet" href="/src/pantalla/pantalla.css" />
+  </head>
+  <body>
+    <div id="stage">
+      <header>
+        <div class="logo"><img src="/src/assets/wexler-horizontal.svg" alt="Wexler" style="width: 100%; display: block" /></div><div class="sep"></div>
+        <h1 id="titulo"></h1><div id="aviso" role="status"></div>
+        <div class="reloj"><b id="hora"></b><span id="fecha"></span></div>
+      </header>
+
+      <section class="vista" id="v-mapa">
+        <canvas id="globo" aria-label="Globo con los países de los casos"></canvas><div id="nombres"></div>
+        <div class="cifra" style="top: 6px"><div class="n" id="g-fuera">0</div><span>casos con origen fuera de Colombia, últimos 30 días</span></div>
+        <div class="cifra" style="top: 206px"><div class="n" id="g-total">0</div><span>casos en total, últimos 30 días</span></div>
+        <div class="cifra" style="top: 380px"><div class="n" id="g-paises">0</div><span>países</span></div>
+        <div class="panel" id="ultimo" style="--d: 2"><div id="ult"></div></div>
+        <div class="panel" style="right: 0; top: 0; width: 560px; bottom: 0; --d: 1"><h2>Países de los casos <small>casos reportados, 30 días</small></h2><div class="filas" id="paises" style="margin: 18px -12px 0"></div></div>
+      </section>
+
+      <section class="vista" id="v-operacion">
+        <div class="panel kpi aten con-bandeja" id="p-pend" style="left: 0; top: 0; width: 434px; height: 184px; --kc: var(--red)"><span id="t-pend">Alertas por tratar</span><b class="n" id="k-pend">0</b></div>
+        <div class="panel kpi" style="left: 458px; top: 0; width: 434px; height: 184px; --d: 1"><span>Casos de hoy</span><b class="n" id="k-hoy">0</b></div>
+        <div class="panel kpi bien con-sla" style="left: 916px; top: 0; width: 434px; height: 184px; --d: 2; --kc: var(--l)"><span>Dentro del SLA, 30 días</span><b class="n" id="k-sla">--</b></div>
+        <div class="panel kpi bien alt-sla" style="left: 916px; top: 0; width: 434px; height: 184px; --d: 2; --kc: var(--l)"><span>Clientes</span><b class="n" id="k-cli">0</b></div>
+        <div class="panel kpi con-relojes" style="left: 1374px; top: 0; width: 434px; height: 184px; --d: 3; --kc: var(--m)"><span>Próximo vencimiento</span><b class="n" id="k-prox">--</b></div>
+        <div class="panel kpi alt-relojes" style="left: 1374px; top: 0; width: 434px; height: 184px; --d: 3; --kc: var(--m)"><span>Países, 30 días</span><b class="n" id="k-pa">0</b></div>
+        <div class="panel con-relojes" style="left: 0; top: 208px; width: 1130px; height: 374px; --d: 2"><h2>Tiempo para reportar <small>lo que queda del SLA</small></h2><div class="filas" id="aros" style="margin-top: 14px"></div></div>
+        <div class="panel alt-relojes" style="left: 0; top: 208px; width: 1130px; height: 374px; --d: 2"><h2>Casos por criticidad <small>30 días</small></h2><div id="crit" style="margin-top: 34px"></div></div>
+        <div class="panel" style="left: 0; top: 606px; width: 1130px; bottom: 0; --d: 4"><h2>Ritmo de casos <small>por día, últimos 30 días</small></h2><canvas id="ritmo" style="left: 28px; bottom: 18px; width: 1074px; height: 166px"></canvas></div>
+        <div class="panel" style="right: 0; top: 208px; width: 654px; bottom: 0; --d: 3"><h2>Últimos casos <small id="feed-n"></small></h2><div class="filas" id="feed" style="margin-top: 20px"></div></div>
+      </section>
+
+      <section class="vista" id="v-pulso">
+        <canvas id="radar" aria-label="Radar de tácticas MITRE"></canvas>
+        <div class="leyenda"><span><i style="background: var(--red)"></i>Últimos 30 días</span><span><i style="background: #8b95b0"></i>30 días anteriores</span></div>
+        <div class="panel" style="right: 0; top: 0; width: 850px; height: 650px; --d: 1"><h2>Alertas más repetidas <small>30 días, frente a los 30 anteriores</small></h2><div class="filas" id="tipos" style="margin-top: 20px"></div></div>
+        <div class="panel dato" style="right: 437px; bottom: 0; width: 413px; height: 174px; --d: 2"><h2>Táctica que más creció</h2><div class="g" id="d-sube"></div><div class="v sube" id="d-sube-v"></div></div>
+        <div class="panel dato" style="right: 0; bottom: 0; width: 413px; height: 174px; --d: 3"><h2>Táctica que más bajó</h2><div class="g" id="d-baja"></div><div class="v baja" id="d-baja-v"></div></div>
+      </section>
+
+      <footer>
+        <nav id="nav" style="display: flex; gap: 12px"></nav>
+        <div id="ctl">
+          <button data-k=" " id="b-pausa" aria-pressed="false">Pausa</button><button data-k="c" id="b-cli">Cliente</button>
+          <button data-k="v" id="b-vis" aria-pressed="false">Visitas</button><button data-k="a" id="b-cri">Probar alerta crítica</button>
+          <button data-k="s" id="b-son" aria-pressed="false">Sonido</button><button data-k="f">Pantalla completa</button>
+        </div>
+        <div class="esp"><span id="filtro"></span></div>
+      </footer>
+
+      <div id="critica" role="alert"><div class="marco"></div><div class="onda"></div><div class="onda"></div><div class="onda"></div>
+        <div class="txt"><p id="c-k"></p><h2 id="c-t"></h2><div class="ruta"><span id="c-o"></span><svg id="c-f" viewBox="0 0 120 30"><path d="M0 15H108M96 4L110 15L96 26" /></svg><span id="c-d"></span></div><small id="c-x"></small></div></div>
+      <div id="mensaje"><h2 id="m-t">Cargando…</h2><p id="m-p"></p></div>
+    </div>
+    <script type="module" src="/src/pantalla/main.js"></script>
+  </body>
+</html>
