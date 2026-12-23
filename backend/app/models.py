@@ -14,6 +14,9 @@ from .db import Base
 
 ROLES = ("N1", "N2", "N3", "LIDER", "CISO", "ADMIN")
 REVISIONES = ("PENDIENTE", "REVISADO", "OBSERVADO")
+# Gestión de calidad: resultado de la revisión, del mejor al más serio (el orden se usa para contar)
+NIVELES_CALIDAD = ("CONFORME", "ACOMPANAMIENTO", "MEJORA", "NO_CONFORMIDAD")
+MOTIVOS_CALIDAD = ("CRITICIDAD", "ANALISIS", "EVIDENCIA", "TIEMPO", "CLIENTE", "REDACCION", "PROCEDIMIENTO", "OTRO")
 SERVICIOS = ("SOC", "NOC")
 CRITICIDADES = ("Crítica", "Alta", "Media", "Baja")
 ESTADOS = ("SIN_RETRO", "CON_RETRO", "CERRADO")
@@ -219,7 +222,7 @@ class Caso(Base):
 
     estado: Mapped[str] = mapped_column(String(12), default="SIN_RETRO", index=True)
     acciones_cliente: Mapped[str | None] = mapped_column(Text)
-    # Revisión posterior de los casos creados por un N1 (NULL = no requiere: N2 o superior, o importado)
+    # Revisión posterior de los casos creados por un N1 (NULL = no requiere: N2 o superior, o importado sin evaluar)
     revision: Mapped[str | None] = mapped_column(String(10), index=True)
     revisado_por: Mapped[str | None] = mapped_column(String(120))
     revisado_en: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
@@ -245,6 +248,11 @@ class Caso(Base):
     seguimientos: Mapped[list["Seguimiento"]] = relationship(
         back_populates="caso", order_by="Seguimiento.creado_en", cascade="all, delete-orphan"
     )
+
+    @property
+    def evaluable(self) -> bool:
+        """Admite evaluación de calidad: lo creó un N1 en la plataforma, o es importado de un N1 (opcional: no queda por revisar)."""
+        return self.revision is not None or (self.origen == "migracion" and self.analista is not None and self.analista.rol == "N1")
 
     @property
     def minutos_respuesta(self) -> int | None:
@@ -281,6 +289,33 @@ class Seguimiento(Base):
     creado_en: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
     caso: Mapped[Caso] = relationship(back_populates="seguimientos")
+
+
+class Evaluacion(Base):
+    """Evaluación de calidad de un caso reportado por un N1 (Gestión de calidad). Interna: la ven los revisores y el
+    analista dueño del caso. No va en `seguimientos` porque esos los leen todos los usuarios."""
+    __tablename__ = "evaluaciones"
+    __table_args__ = (
+        CheckConstraint(_in("nivel", NIVELES_CALIDAD), name="ck_evaluacion_nivel"),
+        CheckConstraint(f"motivo IS NULL OR {_in('motivo', MOTIVOS_CALIDAD)}", name="ck_evaluacion_motivo"),
+        CheckConstraint("nivel = 'CONFORME' OR (motivo IS NOT NULL AND comentario IS NOT NULL)", name="ck_evaluacion_sustento"),
+        CheckConstraint("NOT (devuelto AND nivel = 'CONFORME')", name="ck_evaluacion_devuelto"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    caso_id: Mapped[int] = mapped_column(ForeignKey("casos.id", ondelete="CASCADE"), index=True)
+    nivel: Mapped[str] = mapped_column(String(15))
+    motivo: Mapped[str | None] = mapped_column(String(15))
+    comentario: Mapped[str | None] = mapped_column(Text)
+    devuelto: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text("false"))
+    evaluador_id: Mapped[int | None] = mapped_column(ForeignKey("usuarios.id"))
+    evaluador_nombre: Mapped[str] = mapped_column(String(120))
+    creado_en: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    vista_en: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))      # la abrió el analista
+    # Reemplazada o registrada por error: no se borra, pero no cuenta
+    retirada_en: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    retirada_por: Mapped[str | None] = mapped_column(String(120))
+    retirada_motivo: Mapped[str | None] = mapped_column(Text)
 
 
 class Adjunto(Base):

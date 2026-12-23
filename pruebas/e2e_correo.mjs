@@ -43,5 +43,5 @@ const cz = await cr(T.N2, z); ver("cliente sin correos: bloqueado", (await eml(T
 const cx = await cr(T.N2, a, { analisis: "Usuario: juan@clienteb[.]example" });
 ver("avisa contenido de otro cliente", (await j(T.N2, `/casos/${cx.id}/correo`))[1].advertencias.some(x => x.includes("BBB"))); ver("y exige confirmar", (await eml(T.N2, cx.id))[0] === 409);
 const cv = await cr(T.N2, a, { resumen_ejecutivo: "", acciones_recomendadas: null }); ver("avisa campos vacíos", (await j(T.N2, `/casos/${cv.id}/correo`))[1].advertencias.length === 2);
-await j(T.N2, `/casos/${c1.id}/revision`, "POST", { resultado: "OBSERVADO", observacion: "corregir IP" }); ver("avisa si está devuelto", (await j(T.N1, `/casos/${c1.id}/correo`))[1].advertencias.some(x => x.includes("devuelto")));
+await j(T.N2, `/casos/${c1.id}/revision`, "POST", { resultado: "OBSERVADO", evaluacion: "MEJORA", motivo: "ANALISIS", observacion: "corregir IP" }); ver("avisa si está devuelto", (await j(T.N1, `/casos/${c1.id}/correo`))[1].advertencias.some(x => x.includes("devuelto")));
 console.log(f ? `FALLOS ${f} de ${n}` : `TODO BIEN: ${n} comprobaciones`);

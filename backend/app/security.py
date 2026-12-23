@@ -16,7 +16,8 @@ oauth2 = OAuth2PasswordBearer(tokenUrl="/api/auth/login")
 _ANALISTA = {"casos.crear", "kb.ver"}
 # clientes.editar: datos del cliente, correos, logo y contrato (decisión del usuario, 2026-12-01: es tarea del N2 y el N3).
 # Crear, habilitar/deshabilitar, eliminar, el código y las integraciones (GLPI, SharePoint) siguen en clientes.admin.
-_REVISOR = _ANALISTA | {"casos.revisar", "tablero.ver", "informes.ver", "informes.editar", "kb.editar", "casos.anular",
+# calidad.ver: resultados de todos los analistas (Gestión de calidad); un N1 ve solo los suyos y el CISO, ninguno.
+_REVISOR = _ANALISTA | {"casos.revisar", "calidad.ver", "tablero.ver", "informes.ver", "informes.editar", "kb.editar", "casos.anular",
                         "clientes.editar", "contratos.ver"}
 _LIDER = _REVISOR | {"informes.cerrar", "clientes.admin", "importar", "usuarios.admin", "kb.eliminar", "config.admin"}
 PERMISOS: dict[str, frozenset[str]] = {

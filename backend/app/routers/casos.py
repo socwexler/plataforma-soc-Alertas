@@ -10,11 +10,12 @@ from sqlalchemy.orm import Session
 
 from ..config import settings
 from ..db import get_db
+from . import calidad
 from .. import adjuntos, alertas, avisos, correo, glpi, sla
 from ..notificacion import construir_notificacion
 from ..auditoria import registrar
 from ..informes.periodos import etiqueta, ultimos
-from ..models import VIGENTE, Adjunto, Alerta, Caso, CasoUso, Cliente, Consecutivo, Informe, Seguimiento, Usuario
+from ..models import VIGENTE, Adjunto, Alerta, Caso, CasoUso, Cliente, Consecutivo, Evaluacion, Informe, Seguimiento, Usuario
 from ..schemas import AdjuntoIn, CasoIn, CasoListaOut, CasoOut, Estado, MotivoIn, PaginaCasos, RevisionIn, SeguimientoIn, SeguimientoOut
 from ..security import requiere, tiene, usuario_actual
 
@@ -137,6 +138,9 @@ def pendientes(db: Session = Depends(get_db), yo: Usuario = Depends(usuario_actu
     return {
         "por_revisar": contar(Caso.revision == "PENDIENTE") if tiene(yo, "casos.revisar") else 0,
         "mis_observados": contar(Caso.revision == "OBSERVADO", Caso.analista_id == yo.id),
+        "mi_calidad": db.scalar(select(func.count()).select_from(Evaluacion).join(Caso, Caso.id == Evaluacion.caso_id)
+                                .where(VIGENTE, Caso.analista_id == yo.id, calidad.ACTIVA, Evaluacion.nivel != "CONFORME",
+                                       Evaluacion.vista_en.is_(None))),
         "alertas": db.scalar(select(func.count()).select_from(Alerta).where(Alerta.estado == "POR_REPORTAR"))
         if tiene(yo, "casos.crear") else 0,
     }
@@ -384,25 +388,40 @@ def comentar(cid: int, datos: SeguimientoIn, db: Session = Depends(get_db), yo: 
 @router.post("/{cid}/revision", response_model=CasoOut)
 def revisar(cid: int, datos: RevisionIn, db: Session = Depends(get_db),
             yo: Usuario = Depends(requiere("casos.revisar"))):
-    """Revisión posterior de un caso creado por un N1: lo marca revisado o lo devuelve con observaciones."""
+    """Revisión posterior de un caso creado por un N1: lo evalúa (Gestión de calidad) y lo marca revisado o lo devuelve.
+    La evaluación no se escribe en el seguimiento, que lo leen todos."""
     c = db.get(Caso, cid, with_for_update={"of": Caso})
     if not c:
         raise HTTPException(404, "Caso no encontrado")
     if c.anulado_en:
         raise HTTPException(409, f"{c.numero} está anulado")
-    if c.revision is None:
-        raise HTTPException(409, "Este caso no requiere revisión")
+    if not c.evaluable:
+        raise HTTPException(409, "Este caso no se evalúa: no lo reportó un analista N1")
     if c.analista_id == yo.id:
         raise HTTPException(403, "No puede revisar un caso propio")
     nota = (datos.observacion or "").strip()
-    if datos.resultado == "OBSERVADO" and len(nota) < 5:
-        raise HTTPException(422, "Escriba qué debe corregir el analista")
+    devolver = datos.resultado == "OBSERVADO"
+    nivel = datos.evaluacion or (None if devolver else "CONFORME")
+    if nivel is None:
+        raise HTTPException(422, "Elija la evaluación: Acompañamiento, Oportunidad de mejora o No conformidad")
+    if nivel == "CONFORME" and devolver:
+        raise HTTPException(422, "Un caso conforme no se devuelve: elija otra evaluación")
+    if nivel != "CONFORME" and len(nota) < 5:
+        raise HTTPException(422, "Escriba el comentario para el analista")
+    if nivel != "CONFORME" and not datos.motivo:
+        raise HTTPException(422, "Elija el motivo de la evaluación")
+    # Evaluar otra vez sin que el analista haya corregido cambia la calificación; después de una corrección se conservan las dos
+    if c.revision != "PENDIENTE" and (previa := calidad.ultima(db, c.id)):
+        calidad.retirar(previa, yo, "Reemplazada por una nueva evaluación")
+    db.add(Evaluacion(caso_id=c.id, nivel=nivel, motivo=datos.motivo if nivel != "CONFORME" else None, comentario=nota or None,
+                      devuelto=devolver, evaluador_id=yo.id, evaluador_nombre=yo.nombre))
     c.revision, c.revisado_por, c.revisado_en = datos.resultado, yo.nombre, datetime.now(timezone.utc)
-    titulo = "Caso revisado" if datos.resultado == "REVISADO" else "Caso devuelto con observaciones"
     db.add(Seguimiento(caso_id=c.id, autor_id=yo.id, autor_nombre=yo.nombre, tipo="revision",
-                       comentario=f"{titulo}{': ' + nota if nota else ''}"))
-    if datos.resultado == "OBSERVADO":
+                       comentario="Caso devuelto para corregir" if devolver else "Caso revisado"))
+    if devolver:
         avisos.devuelto(db, c, yo, nota)
+    elif nivel != "CONFORME":
+        avisos.evaluado(db, c)
     db.commit()
     db.expire_all()
     return db.get(Caso, cid)

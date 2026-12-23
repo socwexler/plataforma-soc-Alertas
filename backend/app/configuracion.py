@@ -66,7 +66,7 @@ GRUPOS: dict[str, dict] = {
         C("avisos_destino", "Destinatarios", "correos", opcional=True, ayuda="Solo del dominio propio; uno por línea o separados por ;"),
         C("aviso_por_revisar", "Avisar cuando un caso queda por revisar", "si_no"),
         C("avisos_agrupar_min", "Agrupar los casos por revisar cada (minutos)", "entero", min=0, max=240),
-        C("aviso_devuelto", "Avisar al analista cuando le devuelven un caso", "si_no", ayuda="Al correo del usuario; si no tiene, a los destinatarios"),
+        C("aviso_devuelto", "Avisar al analista cuando le devuelven un caso o le dejan comentarios de calidad", "si_no", ayuda="Al correo del usuario. Si no tiene, solo se avisa del caso devuelto, a los destinatarios y sin la observación"),
         C("aviso_glpi", "Avisar si falla GLPI", "si_no"),
         C("aviso_alerta_sin_tomar", "Avisar si una alerta de GLPI supera su SLA sin que nadie la tome", "si_no"),
     ]},

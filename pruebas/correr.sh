@@ -42,6 +42,7 @@ prueba e2e_baja
 prueba e2e_adj "$(w "$P")" "$(w "$D/sal")"
 prueba e2e_estado "$(w "$P")"
 prueba e2e_roles
+prueba e2e_calidad "$(w "$D/b.xlsx")"            # evaluación de los casos del N1: quién la ve y resultados por analista
 prueba e2e_contratos                             # contrato del cliente: fechas, PMO y documentos
 prueba e2e_correo "$(w "$D/sal")"
 # simuladores de GLPI, FortiSIEM y correo en la red de la copia; no salen a Internet

@@ -449,7 +449,26 @@ docker compose exec api python -m scripts.migrar_bitacora "/datos/BITACORA_NOC.x
 
 ### Revisión de los casos de N1
 
-El N1 reporta de inmediato al cliente y el caso queda **Por revisar**. Un N2 o superior lo marca **Revisado** o lo **devuelve** con una observación. Si el N1 corrige el contenido, vuelve a quedar por revisar. La revisión no cambia la hora de reporte ni el SLA, y queda en el seguimiento del caso. Los casos importados y los creados por N2 o superior no la requieren.
+El N1 reporta de inmediato al cliente y el caso queda **Por revisar**. Un N2 o superior lo evalúa (ver *Gestión de calidad*) y queda **Revisado** o **Devuelto** para corregir. Si el N1 corrige el contenido, vuelve a quedar por revisar. La revisión no cambia la hora de reporte ni el SLA. En el seguimiento del caso queda que se revisó o se devolvió, sin la evaluación. Los casos importados y los creados por N2 o superior no la requieren (los importados de un N1 se pueden evaluar igual).
+
+### Gestión de calidad
+
+En el recuadro *Revisión y calidad* del caso, el revisor elige una evaluación (0024):
+
+| Evaluación | Cuándo |
+|---|---|
+| **Conforme** | El caso está bien reportado. |
+| **Acompañamiento** | Está bien, pero conviene orientar al analista. |
+| **Oportunidad de mejora** | Hay algo por mejorar, sin afectar al cliente. |
+| **No conformidad** | No se cumplió el procedimiento o pudo afectar al cliente. |
+
+- Salvo *Conforme*, exigen **motivo** (criticidad, análisis, evidencia, tiempo de notificación, datos del cliente, redacción, procedimiento u otro) y **comentario**, y permiten devolver el caso.
+- **Quién la ve:** N2, N3, Líder y Administrador, y el analista dueño del caso. Los demás N1 y el CISO no. Nunca va en informes, presentaciones, correos al cliente ni GLPI.
+- **Menú *Gestión de calidad*** (revisores): por periodo, cliente y servicio, cuántos casos de cada N1 tienen cada evaluación, el porcentaje con observaciones, el motivo principal y la lista con los comentarios. Clic en un título para ordenar y en un analista para ver solo lo suyo.
+- **Menú *Mi calidad*** (N1): lo mismo, solo de sus casos, con un contador de comentarios sin ver. El revisor ve si el analista ya abrió la evaluación.
+- **Cómo cuenta:** cada caso una vez, por la fecha de bitácora y con su evaluación más seria. Corregir un caso devuelto no borra la evaluación anterior. Los anulados no cuentan.
+- **Cambiar o retirar:** evaluar otra vez antes de que el analista corrija reemplaza la evaluación. *Retirar* (quien la hizo, el Líder o el Administrador, con motivo) la quita de los resultados. En los dos casos queda el registro.
+- Los casos revisados antes de esta función no tienen evaluación; se pueden evaluar con el botón *Evaluar*. Los **importados** de un N1 se pueden evaluar, pero es opcional: no quedan *Por revisar* y solo cuentan si alguien los evalúa. Mientras haya alguno evaluado, la importación *Reemplazar* se bloquea, porque se perdería. Los de N2 o superior no se evalúan; el caso muestra el motivo.
 
 ## Configuración
 

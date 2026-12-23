@@ -16,6 +16,7 @@ const I = {
   casos: <><path d="M9 6h11M9 12h11M9 18h11" /><circle cx="4.5" cy="6" r="1" /><circle cx="4.5" cy="12" r="1" /><circle cx="4.5" cy="18" r="1" /></>,
   mios: <><circle cx="12" cy="8" r="4" /><path d="M4 20c1.2-4 4.3-6 8-6s6.8 2 8 6" /></>,
   revisar: <><path d="M9 4h6v3H9zM7 5H5v15h14V5h-2" /><path d="m9 13 2 2 4-4" /></>,
+  calidad: <><circle cx="12" cy="9" r="6" /><path d="m9.5 9 1.8 1.8 3.4-3.4" /><path d="M8.5 14.2 7 22l5-2.8L17 22l-1.5-7.8" /></>,
   kb: <><path d="M4 5a2 2 0 0 1 2-2h13v16H6a2 2 0 0 0-2 2z" /><path d="M4 19V5M8 7h7" /></>,
   informes: <><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z" /><path d="M14 3v6h6M8 13h8M8 17h5" /></>,
   clientes: <><path d="M4 21V5l8-2v18M12 8h8v13M8 8h.01M8 12h.01M8 16h.01M16 12h.01M16 16h.01M2 21h20" /></>,
@@ -34,7 +35,7 @@ export default function Layout() {
   const { usuario, salir, puede } = useAuth();
   const [tema, alternarTema] = useTema();
   const { pathname, search } = useLocation();
-  const [pend, setPend] = useState({ por_revisar: 0, mis_observados: 0, alertas: 0 });
+  const [pend, setPend] = useState({ por_revisar: 0, mis_observados: 0, mi_calidad: 0, alertas: 0 });
   const mios = `analista_id=${usuario.id}`;
   const en = (ruta, consulta) => pathname === ruta && search.replace(/^\?/, "") === consulta;
   const oscuro = tema === "oscuro";
@@ -66,6 +67,8 @@ export default function Layout() {
             <NavLink to="/casos?revision=PENDIENTE" className={() => (en("/casos", "revision=PENDIENTE") ? "active" : "")}><Icono n="revisar" />Por revisar
               {pend.por_revisar > 0 && <span className="cuenta">{pend.por_revisar}</span>}</NavLink>
           )}
+          {puede("casos.crear") && <NavLink to="/calidad"><Icono n="calidad" />{puede("calidad.ver") ? "Gestión de calidad" : "Mi calidad"}
+            {pend.mi_calidad > 0 && <span className="cuenta" title="Comentarios de calidad sin ver">{pend.mi_calidad}</span>}</NavLink>}
           {puede("kb.ver") && <NavLink to="/conocimiento"><Icono n="kb" />Base de conocimiento</NavLink>}
           {puede("informes.ver") && <NavLink to="/informes"><Icono n="informes" />Informes</NavLink>}
           {(puede("clientes.editar") || puede("usuarios.admin") || puede("contratos.ver")) && <span className="sep">Administración</span>}

@@ -259,9 +259,31 @@ class SeguimientoIn(BaseModel):
     publicar_glpi: bool = False
 
 
+NivelCalidad = Literal["CONFORME", "ACOMPANAMIENTO", "MEJORA", "NO_CONFORMIDAD"]
+MotivoCalidad = Literal["CRITICIDAD", "ANALISIS", "EVIDENCIA", "TIEMPO", "CLIENTE", "REDACCION", "PROCEDIMIENTO", "OTRO"]
+
+
 class RevisionIn(BaseModel):
+    """resultado: qué pasa con el caso (OBSERVADO = devuelto para corregir); evaluacion: calidad del reporte del N1."""
     resultado: Literal["REVISADO", "OBSERVADO"]
-    observacion: str | None = None
+    evaluacion: NivelCalidad | None = None      # sin ella, REVISADO es CONFORME; para devolver es obligatoria
+    motivo: MotivoCalidad | None = None
+    observacion: str | None = Field(None, max_length=3000)
+
+
+class EvaluacionOut(ORM):
+    id: int
+    nivel: NivelCalidad
+    motivo: MotivoCalidad | None
+    comentario: str | None
+    devuelto: bool
+    evaluador_id: int | None
+    evaluador_nombre: str
+    creado_en: datetime
+    vista_en: datetime | None
+    retirada_en: datetime | None
+    retirada_por: str | None
+    retirada_motivo: str | None
 
 
 class AdjuntoOut(ORM):
@@ -340,6 +362,7 @@ class CasoOut(CasoListaOut):
     acciones_cliente: str | None
     revisado_por: str | None
     revisado_en: datetime | None
+    evaluable: bool   # admite evaluación de calidad
     anulado_por: str | None
     anulado_motivo: str | None
     origen: str

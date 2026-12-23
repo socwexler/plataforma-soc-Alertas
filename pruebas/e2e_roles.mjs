@@ -46,13 +46,14 @@ const M = [
   ["historial de importación", r => j(T[r], "/importaciones"), LID],
   ["lista de usuarios", r => j(T[r], "/usuarios"), LID],
   ["probar GLPI (sin configurar)", r => j(T[r], "/glpi/probar", "POST"), ["LIDER", "ADMIN"]],
+  ["gestión de calidad", r => j(T[r], "/calidad"), ["N1", ...REV]],
   ["ver configuración", r => j(T[r], "/config"), ["LIDER", "ADMIN"]],
 ];
 for (const [d, f, ok] of M) for (const r of TODOS) { const [s] = await f(r); ver(`${d} · ${r}`, ok.includes(r) ? s !== 403 && s !== 401 && (s < 400 || d.startsWith("probar")) : s === 403, s); }
 for (const x of ["docx", "pdf", "presentacion", "presentacion.pdf"]) for (const r of ["N1", "CISO"]) { const q = await fetch(`${B}/informes/${inf.id}/${x}`, { headers: { Authorization: "Bearer " + T[r] } }); await q.arrayBuffer(); ver(`descargar ${x} · ${r}`, q.status === (r === "CISO" ? 200 : 403), q.status); }
 
 // --- revisión
-const rev = (r, id, resultado, observacion) => j(T[r], `/casos/${id}/revision`, "POST", { resultado, observacion });
+const rev = (r, id, resultado, observacion) => j(T[r], `/casos/${id}/revision`, "POST", { resultado, observacion, ...(resultado === "OBSERVADO" ? { evaluacion: "MEJORA", motivo: "ANALISIS" } : {}) });
 ver("caso de N1 nace por revisar", cN1.revision === "PENDIENTE"); ver("caso de N2 no requiere", cN2.revision === null);
 ver("N1 no revisa", (await rev("N1", cN1.id, "REVISADO"))[0] === 403); ver("CISO no revisa", (await rev("CISO", cN1.id, "REVISADO"))[0] === 403);
 ver("no aplica a caso N2", (await rev("N3", cN2.id, "REVISADO"))[0] === 409);

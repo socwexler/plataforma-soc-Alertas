@@ -12,13 +12,13 @@ from .db import SessionLocal, engine
 from .models import Consecutivo, Tactica, Usuario
 from .normalizacion import TACTICAS
 from . import alertas, avisos, bitacora, configuracion as cfg, glpi
-from .routers import alertas as alertas_api, auth, bitacora as bitacora_api, casos, casos_uso, clientes, configuracion, externo, glpi_api, ia as ia_api, importaciones, informes, tablero, usuarios
+from .routers import alertas as alertas_api, auth, bitacora as bitacora_api, calidad, casos, casos_uso, clientes, configuracion, externo, glpi_api, ia as ia_api, importaciones, informes, tablero, usuarios
 from .security import hash_password
 
 log = logging.getLogger("uvicorn.error")
 
 app = FastAPI(title="Plataforma SOC/NOC Wexler", docs_url="/api/docs", openapi_url="/api/openapi.json")
-for r in (alertas_api, auth, bitacora_api, usuarios, clientes, casos_uso, casos, importaciones, glpi_api, tablero, informes, configuracion, externo, ia_api):
+for r in (alertas_api, auth, bitacora_api, usuarios, clientes, casos_uso, casos, calidad, importaciones, glpi_api, tablero, informes, configuracion, externo, ia_api):
     app.include_router(r.router)
 
 

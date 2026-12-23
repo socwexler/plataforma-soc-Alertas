@@ -58,7 +58,21 @@ def devuelto(db: Session, c: Caso, revisor: Usuario, nota: str):
             para = _propios(c.analista.email if c.analista else None)
         except correo.ErrorCorreo:
             para = []
-        _encolar(db, "devuelto", f"Caso devuelto para corregir: {c.numero}", f"{_linea(c)}\n\n{revisor.nombre} lo devolvió: {nota}", para)
+        # la observación es parte de su evaluación: solo va a su propio correo, no a los destinatarios generales
+        _encolar(db, "devuelto", f"Caso devuelto para corregir: {c.numero}",
+                 f"{_linea(c)}\n\n{revisor.nombre} lo devolvió{': ' + nota if para else '. El motivo está en el caso.'}", para)
+
+
+def evaluado(db: Session, c: Caso):
+    """Evaluación con observaciones sin devolver el caso: solo al analista y sin decir cuál fue (la ve en la plataforma)."""
+    if settings.aviso_devuelto:
+        try:
+            para = _propios(c.analista.email if c.analista else None)
+        except correo.ErrorCorreo:
+            para = []
+        if para:
+            _encolar(db, "devuelto", f"Tiene comentarios de calidad en {c.numero}",
+                     f"{_linea(c)}\n\nUn revisor dejó comentarios sobre este caso. Consúltelos en el caso o en «Mi calidad».", para)
 
 
 def falla_glpi(db: Session, texto: str, c: Caso | None = None):

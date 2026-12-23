@@ -5,7 +5,8 @@ import { useAuth } from "../auth";
 import Adjuntos, { descargar, enviarEstado, peso } from "../components/Adjuntos";
 import CambioEstado from "../components/CambioEstado";
 import { AlertaAvatar } from "../components/Avatar";
-import { Confirmar, Crit, Dato, Estado, MsgError, Revision } from "../components/Ui";
+import Evaluacion from "../components/Evaluacion";
+import { Confirmar, Crit, Dato, Estado, MsgError } from "../components/Ui";
 import { copiarHtml, copiarTexto, duracion, ESTADOS, ESTADOS_GLPI, fechaHora, infoGlpi } from "../util";
 
 export default function CasoDetalle() {
@@ -22,7 +23,6 @@ const CREADO = "Caso registrado correctamente.";
   const [error, setError] = useState(state?.errorArchivos ? new Error(state.errorArchivos) : null);
   const [glpi, setGlpi] = useState({ activo: false });
   const [publicar, setPublicar] = useState(false);
-  const [obs, setObs] = useState("");
   const [correo, setCorreo] = useState(null);
   const [confirmo, setConfirmo] = useState(false);
   const [ocupado, setOcupado] = useState(false);
@@ -49,17 +49,6 @@ const CREADO = "Caso registrado correctamente.";
     window.dispatchEvent(new Event("revision-cambio"));
   };
   const puedeEstado = puede("casos.crear") && !c.anulado_en;   // en cualquier caso, aunque no sea propio
-  const puedeRevisar = puede("casos.revisar") && !c.anulado_en && c.revision && c.analista?.id !== usuario.id;
-  const revisar = async (resultado) => {
-    setOcupado(true); setError(null); setMsg(null);
-    try {
-      setC(await api(`/casos/${id}/revision`, { metodo: "POST", datos: { resultado, observacion: obs } }));
-      setObs("");
-      setMsg(resultado === "REVISADO" ? "Caso marcado como revisado." : "Caso devuelto al analista.");
-      window.dispatchEvent(new Event("revision-cambio"));
-    } catch (e) { setError(e); }
-    setOcupado(false);
-  };
 
   const cambiarEstado = async (comentario, archivos) => {
     const x = await enviarEstado(id, nuevoEstado, comentario, archivos);
@@ -223,25 +212,7 @@ const CREADO = "Caso registrado correctamente.";
         </div>
 
         <div>
-          {c.revision && (
-            <div className="panel">
-              <h2>Revisión</h2>
-              <p style={{ marginTop: 0 }}><Revision v={c.revision} />
-                {c.revisado_por && <span className="tenue"> · {c.revisado_por}, {fechaHora(c.revisado_en)}</span>}</p>
-              {c.revision === "OBSERVADO" && c.analista?.id === usuario.id && (
-                <div className="alerta aviso">Este caso fue devuelto. La observación está en el seguimiento; al corregirlo vuelve a quedar por revisar.</div>
-              )}
-              {puedeRevisar && (
-                <div className="grid">
-                  <textarea rows={2} value={obs} onChange={(e) => setObs(e.target.value)} placeholder="Observación (obligatoria para devolver)" />
-                  <div className="acciones">
-                    {c.revision !== "REVISADO" && <button className="btn primario chico" disabled={ocupado} onClick={() => revisar("REVISADO")}>Marcar revisado</button>}
-                    <button className="btn chico" disabled={ocupado || obs.trim().length < 5} onClick={() => revisar("OBSERVADO")}>Devolver al analista</button>
-                  </div>
-                </div>
-              )}
-            </div>
-          )}
+          <Evaluacion caso={c} onCambio={(x, texto) => { setC(x); setMsg(texto); setError(null); window.dispatchEvent(new Event("revision-cambio")); }} />
           {glpi.activo && (
             <div className="panel">
               <h2>GLPI</h2>

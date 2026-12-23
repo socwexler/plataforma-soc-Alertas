@@ -5,6 +5,17 @@ export const ESTADOS = {
 };
 export const CRITICIDADES = ["Crítica", "Alta", "Media", "Baja"];
 export const ROLES = { N1: "Analista N1", N2: "Analista N2", N3: "Especialista N3", LIDER: "Líder SOC", CISO: "CISO", ADMIN: "Administrador" };
+// Gestión de calidad: evaluación que un revisor hace del caso de un N1, de la mejor a la más seria
+export const NIVELES_CALIDAD = {
+  CONFORME: { nombre: "Conforme", ayuda: "El caso está bien reportado." },
+  ACOMPANAMIENTO: { nombre: "Acompañamiento", ayuda: "Está bien, pero conviene orientar al analista." },
+  MEJORA: { nombre: "Oportunidad de mejora", ayuda: "Hay algo por mejorar, sin afectar al cliente." },
+  NO_CONFORMIDAD: { nombre: "No conformidad", ayuda: "No se cumplió el procedimiento o pudo afectar al cliente." },
+};
+export const MOTIVOS_CALIDAD = {
+  CRITICIDAD: "Criticidad", ANALISIS: "Análisis", EVIDENCIA: "Evidencia", TIEMPO: "Tiempo de notificación",
+  CLIENTE: "Datos del cliente", REDACCION: "Redacción", PROCEDIMIENTO: "Procedimiento", OTRO: "Otro",
+};
 export const REVISIONES = { PENDIENTE: "Por revisar", REVISADO: "Revisado", OBSERVADO: "Devuelto" };
 
 // Las fechas se muestran y se escriben en hora de Colombia (UTC−5, sin horario de verano), sin importar la zona del equipo

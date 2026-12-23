@@ -144,7 +144,7 @@ await j(T.N1, "/casos", "POST", caso); ver("desactivado no encola", sql("select 
 [s, r] = await put("avisos", { ...base2, avisos_activo: true }); ver("activa avisos", s === 200, r);
 ver("prueba a otro dominio", (await j(A, "/config/avisos/probar", "POST", { para: "x@cfg.example" }))[0] === 502); [s, r] = await j(T.LIDER, "/config/avisos/probar", "POST", { para: "lider@wexler.com.co" }); ver("envía prueba", s === 200, r);
 const correos = () => JSON.parse(sim("/_ver")).correos; ver("llegó la prueba", correos().length === 1 && correos()[0].para[0] === "lider@wexler.com.co", correos());
-const q = (await j(T.N1, "/casos", "POST", { ...caso, alerta: "Uno\r\nBcc: robo@x.co" }))[1]; await j(T.N1, "/casos", "POST", { ...caso, alerta: "Dos por revisar" }); await j(T.N2, `/casos/${q.id}/revision`, "POST", { resultado: "OBSERVADO", observacion: "Falta el análisis" });
+const q = (await j(T.N1, "/casos", "POST", { ...caso, alerta: "Uno\r\nBcc: robo@x.co" }))[1]; await j(T.N1, "/casos", "POST", { ...caso, alerta: "Dos por revisar" }); await j(T.N2, `/casos/${q.id}/revision`, "POST", { resultado: "OBSERVADO", evaluacion: "MEJORA", motivo: "ANALISIS", observacion: "Falta el análisis" });
 await j(T.N2, "/casos", "POST", { ...caso, alerta: "De N2 no avisa" });
 const enviar = () => py("from app.db import SessionLocal;from app import configuracion,avisos;db=SessionLocal();configuracion.cargar(db);print(avisos.procesar(db))");
 for (let i = 0; i < 15 && sql("select count(*) from avisos where estado='PENDIENTE'") !== "0"; i++) await S(2000); // lo envía el hilo
