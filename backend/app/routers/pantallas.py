@@ -25,7 +25,7 @@ ADMIN = requiere("config.admin")
 
 class PantallaIn(BaseModel):
     nombre: str = Field(min_length=2, max_length=80)
-    vistas: list[Literal["mapa", "operacion", "pulso", "ataques"]] = Field(min_length=1, max_length=len(VISTAS_PANTALLA))
+    vistas: list[Literal[*VISTAS_PANTALLA]] = Field(min_length=1, max_length=len(VISTAS_PANTALLA))
     segundos: int = Field(default=25, ge=10, le=600)
     visitas: bool = False
     alerta_critica: bool = True
@@ -43,7 +43,7 @@ class PantallaIn(BaseModel):
     @field_validator("vistas")
     @classmethod
     def _vistas(cls, v: list[str]) -> list[str]:
-        return [x for x in VISTAS_PANTALLA if x in v]
+        return list(dict.fromkeys(v))     # en el orden que eligió el administrador
 
 
 def _p(p: Pantalla) -> dict:
@@ -124,7 +124,7 @@ def _datos(db: Session, p: Pantalla, visitas: bool, cliente_id: int | None) -> d
     cliente = p.cliente_id or cliente_id
     if cliente and not p.cliente_id and not db.scalar(select(Cliente.id).where(Cliente.id == cliente, Cliente.activo)):
         raise HTTPException(422, "Cliente no válido")
-    d = pantallas.datos(db, p.visitas or visitas, cliente)
+    d = pantallas.datos(db, p.visitas or visitas, cliente, p.vistas)
     if p.cliente_id:
         d["clientes"] = [c for c in d["clientes"] if c["id"] == p.cliente_id]
     return {"pantalla": {"vistas": p.vistas, "segundos": p.segundos, "visitas": p.visitas, "alerta_critica": p.alerta_critica,

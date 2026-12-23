@@ -28,7 +28,7 @@ MAX_LISTA = 5000         # eventos que se guardan para el anexo
 LOTE_IDS = 200           # el servidor web delante de Zabbix rechaza (400) pedidos con 1000 eventos
 METRICAS_AGENTE = ("agent.ping", "system.uptime", "system.cpu.util")
 HORAS_ACTIVO, HORAS_ADVERTENCIA = 1, 24      # último dato: hasta 1 h activo; hasta 24 h advertencia; más, sin datos
-ATRAS_PORTALES = 31      # días antes del periodo en que pudo empezar una caída que sigue abierta
+ATRAS_PORTALES = 400     # días antes del periodo en que pudo empezar una caída que lo toca (con 31, un portal caído desde hacía meses salía al 100 %)
 
 
 class ErrorZabbix(Exception):
@@ -155,9 +155,28 @@ class ClienteZabbix:
         return salida
 
     def disparadores(self, gid: str, texto: str) -> list[dict]:
-        return self.llamar("trigger.get", {"output": ["triggerid", "description", "priority"], "groupids": [gid],
+        return self.llamar("trigger.get", {"output": ["triggerid", "description", "priority", "value", "lastchange"], "groupids": [gid],
                                            "search": {"description": texto}, "expandDescription": True,
                                            "selectHosts": ["host", "name"], "monitored": True}) or []
+
+    def en_problema(self, gid: str) -> list[dict]:
+        """Disparadores del grupo que están en problema ahora, con sus equipos."""
+        return self.llamar("trigger.get", {"output": ["triggerid", "description", "priority", "lastchange"], "groupids": [gid],
+                                           "filter": {"value": "1"}, "expandDescription": True, "selectHosts": ["hostid", "name"],
+                                           "monitored": True}) or []
+
+    def caidas(self, trig: list[dict], desde: float, hasta: float) -> list[tuple[dict, int, int | None]]:
+        """Caídas de esos disparadores que tocan el rango: (evento, inicio, recuperación o None si sigue caído).
+        Incluye las que empezaron mucho antes; si Zabbix ya borró el evento de una que sigue abierta, vale la hora del disparador."""
+        ev = self.eventos(desde - ATRAS_PORTALES * 86400, hasta, triggers=[t["triggerid"] for t in trig]) if trig else []
+        rec = self.recuperaciones([e.get("r_eventid") for e in ev])
+        salida = [(e, int(e["clock"]), rec.get(e.get("r_eventid"))) for e in ev]
+        abiertos = {e["objectid"] for e, _, r in salida if not r}
+        for t in trig:
+            ini = int(t.get("lastchange") or 0)
+            if str(t.get("value")) == "1" and t["triggerid"] not in abiertos and 0 < ini <= hasta:
+                salida.append(({"objectid": t["triggerid"], "name": t.get("description"), "severity": t.get("priority"), "hosts": t.get("hosts")}, ini, None))
+        return [(e, i, r) for e, i, r in salida if not r or r > desde]
 
 
 # ------------------------------------------------------------------ armado
@@ -306,23 +325,20 @@ def traer(grupo_nombre: str, periodos: list[tuple[date, date, str]], noc: bool =
         trig = z.disparadores(gid, texto) if texto else []
         elegidos = _elegidos(trig, portales_elegidos)
         if elegidos:
-            ev = z.eventos(desde - ATRAS_PORTALES * 86400, hasta, triggers=[t["triggerid"] for t, _ in elegidos])
-            rec = z.recuperaciones([e.get("r_eventid") for e in ev])
             ahora = datetime.now(timezone.utc).timestamp()
             fin_real = min(hasta + 1, ahora)
             largo = max(fin_real - desde, 1)
             caido, caidas, detalle = Counter(), Counter(), []
-            for e in ev:
-                ini_e = int(e["clock"])
-                fin_e = rec.get(e.get("r_eventid")) or ahora
+            for e, ini_e, recuperado in z.caidas([t for t, _ in elegidos], desde, hasta):
+                fin_e = recuperado or ahora
                 solape = min(fin_e, fin_real) - max(ini_e, desde)
                 if solape <= 0:
                     continue
                 caido[e["objectid"]] += solape
                 caidas[e["objectid"]] += 1
                 detalle.append({"severidad": NOMBRE_SEVERIDAD.get(str(e.get("severity")), ""), "inicio": _fecha(ini_e),
-                                "recuperado": _fecha(rec.get(e.get("r_eventid"))),
-                                "estado": "RESOLVED" if rec.get(e.get("r_eventid")) else "PROBLEM", "host": _host(e),
+                                "recuperado": _fecha(recuperado),
+                                "estado": "RESOLVED" if recuperado else "PROBLEM", "host": _host(e),
                                 "problema": " ".join((e.get("name") or "").split()), "duracion": _duracion(fin_e - ini_e)})
             lista = []
             for t, nombre in elegidos:

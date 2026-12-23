@@ -20,7 +20,7 @@ for (const k of ["N1", "N2", "CISO"]) ver("no administra " + k, (await j(T[k], "
 ver("sin sesión", (await fetch(B + "/pantallas")).status === 401);
 for (const [t, d] of [["sin vistas", { vistas: [] }], ["vista inexistente", { vistas: ["otra"] }], ["muy rápida", { segundos: 5 }], ["sin nombre", { nombre: "  " }], ["cliente inexistente", { cliente_id: 999999 }]]) ver(t, (await j(T.LIDER, "/pantallas", "POST", { ...base, ...d }))[0] === 422);
 [s, r] = await j(T.LIDER, "/pantallas", "POST", base); const p1 = r, e1 = r?.enlace;
-ver("crea y entrega el enlace", s === 201 && /^pan_[\w-]{40,}$/.test(e1) && r.segundos === 25 && r.visitas === false && r.alerta_critica === true, r); ver("vistas en su orden", r.vistas.join() === "mapa,pulso", r.vistas);
+ver("crea y entrega el enlace", s === 201 && /^pan_[\w-]{40,}$/.test(e1) && r.segundos === 25 && r.visitas === false && r.alerta_critica === true, r); ver("las vistas quedan en el orden elegido", r.vistas.join() === "pulso,mapa", r.vistas);
 [s, r] = await j(A, "/pantallas"); ver("la lista no trae el enlace", s === 200 && r.length === 1 && !JSON.stringify(r).includes("pan_") && !JSON.stringify(r).includes("huella") && r[0].ultimo_uso === null, r);
 ver("solo se guarda la huella", sql("select count(*) from pantallas where huella like 'pan_%'") === "0" && sql("select length(huella) from pantallas") === "64");
 ver("queda en cambios, sin el enlace", sql("select count(*) from auditoria where objeto='la pantalla Sala SOC' and accion='crear'") === "1" && sql(`select count(*) from auditoria where coalesce(detalle,'')||objeto like '%${e1.slice(4, 20)}%'`) === "0");
@@ -28,7 +28,7 @@ ver("queda en cambios, sin el enlace", sql("select count(*) from auditoria where
 // ---------- el enlace solo sirve para su pantalla
 ver("sin enlace", (await tv(""))[0] === 401); ver("enlace inventado", (await tv("pan_" + "x".repeat(43)))[0] === 401); ver("clave de API no sirve", (await tv("soc_" + "x".repeat(43)))[0] === 401);
 ver("no abre el resto de la API", (await j(e1, "/casos"))[0] === 401 && (await fetch(B + "/casos", { headers: { "X-Pantalla": e1 } })).status === 401 && (await fetch(B + "/externo/casos", { headers: { "X-Api-Key": e1 } })).status === 401);
-[s, r] = await tv(e1); ver("entrega los datos", s === 200 && r.pantalla.vistas.join() === "mapa,pulso" && r.visitas === false && r.mapa && r.operacion && r.pulso, r);
+[s, r] = await tv(e1); ver("entrega los datos", s === 200 && r.pantalla.vistas.join() === "pulso,mapa" && !("portales" in r) && !("noc" in r) && !("cartera" in r) && r.visitas === false && r.mapa && r.operacion && r.pulso, r);
 ver("queda la última conexión", (await j(A, "/pantallas"))[1][0].ultimo_uso !== null);
 
 // ---------- casos: países, tácticas, críticas y anulados
@@ -78,7 +78,7 @@ r = await de(otro ? "?cliente=" + otro.id : "", e2); ver("cliente fijo", r.clien
 
 // ---------- ataques y puertos: lo que el analista escribe en el análisis
 await j(T.LIDER, "/pantallas/" + p1.id, "PUT", { ...base, vistas: ["ataques", "mapa"] }); const a0 = (await de()).ataques;
-ver("la vista se puede elegir y está vacía", (await de()).pantalla.vistas.join() === "mapa,ataques" && a0.con_datos === 0 && a0.flujo.length === 0 && a0.puertos.length === 0 && a0.ips.length === 0, a0);
+ver("la vista se puede elegir y está vacía", (await de()).pantalla.vistas.join() === "ataques,mapa" && a0.con_datos === 0 && a0.flujo.length === 0 && a0.puertos.length === 0 && a0.ips.length === 0, a0);
 const bloque = "DETALLES DEL EVENTO\n\nSOURCE IP: 192.168.128.131\nDESTINATION IP: 172.16.2.54\nDESTINATION PORT: 53\nFIREWALL ACTION: detected\nFIREWALL RULE: 693\nATTACK NAME: DNS.Undersized.Message\n\nSe evidenció tráfico DNS.";
 await crea({ alerta: "Ataque A", geolocalizacion: "N/A", analisis: bloque });
 await crea({ alerta: "Ataque B", geolocalizacion: "Brasil", reporting_ip: "9.9.9[.]9", analisis: "IP ORIGEN: 8.8.4[.]4 / 9.9.9.9\nIP DESTINO: 172.16.2[.]54\nPUERTO DESTINO: 445, 3389 (2 eventos)\nACCIÓN FIREWALL: DENY\nFIRMA IPS: Firma.Prueba (ID: 77)" });
@@ -96,6 +96,14 @@ ver("IP en varios clientes", todas.ips_total === antesIp.ips_total + 1 && todas.
 ver("nunca una IP interna", !/192\.168\.|172\.16\.|10\.0\.0/.test(JSON.stringify(await de(""))));
 r = await de("?visitas=true"); ver("visitas: ninguna IP, solo cuántas", r.ataques.ips === null && r.ataques.ips_total === todas.ips_total && !/\d{1,3}(\.\d{1,3}){3}/.test(JSON.stringify(r)) && sensible(r).length === 0);
 
+// ---------- clientes: suma lo mismo que el mapa; sin Zabbix configurado las otras dos lo dicen
+[s, r] = await j(T.LIDER, "/pantallas/" + p1.id, "PUT", { ...base, vistas: ["clientes", "portales", "noc", "clientes"] }); ver("cambia el orden y quita repetidas", s === 200 && r.vistas.join() === "clientes,portales,noc", r.vistas);
+r = await de(""); let mio = r.cartera.find((c) => c.id === cli.id); const suma = (l) => l.reduce((a, b) => a + b, 0);
+ver("clientes: el total es el del mapa", suma(r.cartera.map((c) => c.total)) === r.mapa.total && r.cartera.every((c) => suma(c.dias) === c.total && suma(Object.values(c.criticidad)) === c.total && c.dias.length === 30), [suma(r.cartera.map((c) => c.total)), r.mapa.total]);
+ver("clientes: detalle", mio.nombre === "PNT" && mio.hoy === mio.total && mio.sin_retro === mio.total && mio.alertas.length === 3 && mio.paises.includes("Países Bajos") && !/203\.0\.113/.test(JSON.stringify(mio)), mio);
+ver("clientes: filtrado queda uno", (await de()).cartera.length === 1); r = await de("?visitas=true"); ver("clientes en visitas: sin nombres ni pendientes", r.cartera.every((c) => /^Cliente \d+$/.test(c.nombre) && c.sin_retro === null) && sensible(r).length === 0, sensible(r));
+if (r.portales.estado === "sin_configurar") ver("sin Zabbix lo dice", r.portales.lista.length === 0 && r.noc.equipos.length === 0 && r.noc.estado === "sin_configurar", r.portales);
+
 // ---------- vista previa, enlace nuevo, deshabilitar y eliminar
 ver("vista previa del administrador", (await j(T.LIDER, `/pantallas/${p2.id}/datos`))[1].cliente === cli.id); for (const k of ["N1", "N2", "CISO"]) ver("vista previa vedada " + k, (await j(T[k], `/pantallas/${p2.id}/datos`))[0] === 403);
 [s, r] = await j(T.LIDER, `/pantallas/${p2.id}/enlace`, "POST"); ver("enlace nuevo", s === 200 && r.enlace !== e2 && (await tv(e2))[0] === 401 && (await tv(r.enlace))[0] === 200); const e3 = r.enlace;
@@ -108,6 +116,6 @@ const h = await fetch(W + "/pantalla"), html = await h.text(), csp = h.headers.g
 ver("la página abre", h.status === 200 && html.includes("Pantalla SOC") && !html.includes('id="root"')); ver("con la política de seguridad", /script-src 'self'(;|$)/.test(csp) && /frame-ancestors 'none'/.test(csp) && !/<script(?![^>]*\bsrc=)/.test(html), csp);
 for (const u of [...html.matchAll(/(?:src|href)="(\/assets\/[^"]+)"/g)].map((x) => x[1])) ver("recurso " + u, (await fetch(W + u)).status === 200);
 ver("la aplicación sigue igual", (await (await fetch(W + "/casos")).text()).includes('id="root"'));
-await j(T.LIDER, "/pantallas/" + p1.id, "PUT", { ...base, vistas: ["mapa", "operacion", "pulso", "ataques"] });
+await j(T.LIDER, "/pantallas/" + p1.id, "PUT", { ...base, vistas: ["mapa", "operacion", "pulso", "ataques", "portales", "noc", "clientes"] });
 console.log(f ? `FALLOS: ${f} de ${n}` : `TODO BIEN: ${n} comprobaciones`);
 process.exit(f ? 1 : 0);

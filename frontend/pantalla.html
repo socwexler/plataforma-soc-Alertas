@@ -53,6 +53,33 @@
           <div id="ips-vis" hidden><div class="n" id="k-ips">0</div><span>IP externas aparecen en los casos de dos o más clientes</span></div></div>
       </section>
 
+      <section class="vista" id="v-portales">
+        <div class="barra"><div class="fichas" id="p-tipos"></div><span class="leido"></span></div>
+        <canvas id="panal" style="left: 0; top: 64px; width: 1180px; height: 764px" aria-label="Portales web y su estado"></canvas><div class="ley" id="p-ley"></div>
+        <div class="panel tres" style="right: 0; top: 0; width: 604px; height: 188px"><div><b class="n" id="p-ok">0</b><span>en línea</span></div><div><b class="n" id="p-mal">0</b><span>caídos ahora</span></div><div><b class="n" id="p-prom">--</b><span>disponibilidad</span></div><small id="p-nota"></small></div>
+        <div class="panel ver" style="right: 0; top: 212px; width: 604px; height: 318px; --d: 1"><div id="p-ficha"><h3></h3><p class="q"></p><div class="cifras"><b class="gran n"></b><div><span class="estado"></span><span class="cai"></span></div></div><div class="tira"></div><div class="eje"><span>hace 30 días</span><span>hoy</span></div></div></div>
+        <div class="panel" style="right: 0; top: 554px; width: 604px; bottom: 0; --d: 2"><h2>Menor disponibilidad <small>30 días</small></h2><div class="filas" id="p-lista" style="margin-top: 12px"></div></div>
+        <div class="sinz"><h2></h2><p></p></div>
+      </section>
+
+      <section class="vista" id="v-noc">
+        <div class="barra"><div class="fichas" id="n-clases"></div><span class="leido"></span></div>
+        <canvas id="red" style="left: 0; top: 84px; width: 1180px; height: 764px" aria-label="Equipos monitoreados y su estado"></canvas>
+        <div class="panel tres" style="right: 0; top: 0; width: 604px; height: 160px"><div><b class="n" id="n-eq">0</b><span>equipos</span></div><div class="aten"><b class="n" id="n-mal">0</b><span>con problemas</span></div><div><b class="n" id="n-gris">0</b><span>sin datos del agente</span></div></div>
+        <div class="panel ver" style="right: 0; top: 184px; width: 604px; height: 288px; --d: 1"><div id="n-ficha"><h3></h3><p class="q"></p><span class="estado"></span><div class="pr"></div></div></div>
+        <div class="panel" id="n-rec" style="right: 0; top: 496px; width: 604px; bottom: 0; --d: 2"><h2>Problemas más recientes <small>sin los informativos</small></h2><div class="filas" id="n-lista" style="margin-top: 8px"></div></div>
+        <div class="panel" id="n-sev" style="right: 0; top: 496px; width: 604px; bottom: 0; --d: 2" hidden><h2>Problemas abiertos <small>por severidad</small></h2><div id="n-barras"></div></div>
+        <div class="sinz"><h2></h2><p></p></div>
+      </section>
+
+      <section class="vista" id="v-clientes">
+        <canvas id="burbujas" style="left: 0; top: 0; width: 1180px; height: 820px" aria-label="Clientes por cantidad de casos"></canvas><div class="ley" id="c-ley"><span><i style="background: var(--c)"></i>Crítica</span><span><i style="background: var(--h)"></i>Alta</span><span><i style="background: var(--m)"></i>Media</span><span><i style="background: var(--l)"></i>Baja</span><span>Tamaño: casos de 30 días</span></div>
+        <div class="panel" style="right: 0; top: 0; width: 604px; bottom: 0"><div id="c-ficha"><div id="c-cab"><h3 id="c-nom"></h3><div class="cifras"><b class="gran n" id="c-tot">0</b><div><span>casos en 30 días</span><span id="c-dif"></span></div></div></div>
+          <div class="pares"><div><b class="n" id="c-hoy">0</b><span>hoy</span></div><div><b class="n" id="c-sin">0</b><span>sin retroalimentación</span></div></div>
+          <div class="tira azul" id="c-dias"></div><div class="eje"><span>hace 30 días</span><span>hoy</span></div>
+          <div id="c-crit"></div><div class="sub">Alertas más repetidas</div><div class="caja"><div class="pr" id="c-al"></div></div><div class="sub">De dónde vienen</div><p id="c-pais"></p><button id="c-solo"></button></div></div>
+      </section>
+
       <footer>
         <nav id="nav" style="display: flex; gap: 12px"></nav>
         <div id="ctl">

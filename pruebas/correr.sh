@@ -55,6 +55,7 @@ MSYS_NO_PATHCONV=1 prueba e2e_sp_envio "$(w "$D/plataforma-soc/datos/sharepoint"
 MSYS_NO_PATHCONV=1 prueba e2e_bitacora "$(w "$D/plataforma-soc/datos/sharepoint")"   # bitácora Excel de respaldo: formato, importación y envío
 MSYS_NO_PATHCONV=1 prueba e2e_pantallas          # pantallas del SOC: enlace, modo visitas y cifras; después de e2e_alertas
 prueba e2e_zabbix                                # Zabbix por API (simulador), VPN y anexo Excel del informe
+prueba e2e_pantallas_zabbix                      # portales web y equipos NOC en las pantallas: después de e2e_zabbix
 prueba e2e_anexos_fsm                            # disponibilidad del SIEM (fuentes) y EPS del periodo en una columna
 prueba e2e_wazuh                                 # fuente de los anexos por cliente y tablas de Wazuh
 prueba e2e_ia                                    # asistente de IA con el simulador de Gemini

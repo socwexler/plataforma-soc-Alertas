@@ -5,6 +5,7 @@ Modo visitas: aquí mismo se quitan los nombres de los clientes, el SLA, los tie
 tratar. No basta con ocultarlos en la pantalla, porque quien tenga el enlace podría leer la respuesta.
 IP: solo las externas de origen que se repiten (vista «Ataques y puertos»); nunca las internas ni las de los equipos que
 reportan, y ninguna en modo visitas. En los títulos se tapan siempre.
+Portales y NOC: lo que Zabbix ve ahora (zabbix_vivo.py). En visitas van sin nombres, sin problemas y sin horas de caída.
 """
 import re
 from collections import Counter
@@ -15,9 +16,11 @@ from zoneinfo import ZoneInfo
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from . import zabbix, zabbix_vivo
 from .alertas import PENDIENTES
 from .config import settings
 from .evento import ips, leer, reactivar
+from .informes.contenido import nombre_corto_portal, tipo_portal
 from .informes.mapa import ubicar
 from .informes.paises import es_colombia, pais_es
 from .models import CRITICIDADES, VIGENTE, Alerta, Caso, Cliente, Tactica
@@ -28,6 +31,8 @@ DIAS = 30
 ULTIMOS = 6             # casos de la lista «Últimos casos»
 RECIENTES = 40          # casos que el globo repasa cuando no hay nuevos
 MINUTOS_CRITICA = 10    # una alerta crítica interrumpe la pantalla solo si acaba de entrar
+DIAS_PROLONGADA = 7     # un portal caído hace más de una semana no es una novedad: se muestra aparte
+SEVERIDAD_NOC = {"5": "Crítica", "4": "Alta", "3": "Media", "2": "Baja"}       # las informativas de Zabbix no cuentan como baja
 DIAS_IP = 90            # ventana de las IP que se repiten: en 30 días casi no hay coincidencias entre clientes
 IP = re.compile(r"\b\d{1,3}(?:\.\d{1,3}){3}\b")
 SERVICIOS = {20: "FTP", 21: "FTP", 22: "SSH", 23: "Telnet", 25: "Correo SMTP", 53: "DNS", 67: "DHCP", 68: "DHCP", 69: "TFTP", 80: "Web HTTP", 88: "Kerberos",
@@ -168,7 +173,112 @@ def ataques(db: Session, f: list, nombres: _Nombres, hoy, cliente_id: int | None
     }
 
 
-def datos(db: Session, visitas: bool, cliente_id: int | None = None) -> dict:
+def _de_zabbix(clientes: list[Cliente], cliente_id: int | None, noc: bool) -> tuple[list[tuple[Cliente, dict]], dict]:
+    """Clientes con grupo de Zabbix y lo último leído de cada uno, y el estado de la lectura para la pantalla."""
+    cl = [c for c in clientes if c.activo and c.zabbix_grupo and (c.servicio_noc or not noc)]
+    estado = {"estado": "listo", "actualizado": None, "con_zabbix": len(cl), "falla_desde": None}
+    if not zabbix.activo():
+        return [], estado | {"estado": "sin_configurar"}
+    # Se piden todos, no solo el filtrado: al cambiar de cliente la respuesta ya está lista
+    leido = zabbix_vivo.leer({c.zabbix_grupo: any(x.servicio_noc for x in cl if x.zabbix_grupo == c.zabbix_grupo) for c in cl})
+    pares = [(c, leido[c.zabbix_grupo]) for c in cl if not cliente_id or c.id == cliente_id]
+    buenos = [(c, g) for c, g in pares if g["leido"]]
+    fallas = [g["falla_desde"] for _, g in pares if g["falla_desde"]]
+    if fallas:
+        estado["falla_desde"] = datetime.fromtimestamp(min(fallas), timezone.utc)
+    if buenos:
+        estado["actualizado"] = datetime.fromtimestamp(min(g["leido"] for _, g in buenos), timezone.utc)
+    elif pares:
+        estado["estado"] = "error" if fallas else "cargando"
+    return buenos, estado
+
+
+def portales(clientes: list[Cliente], nombres: _Nombres, cliente_id: int | None, ahora: datetime) -> dict:
+    """Portales web elegidos en la ficha de cada cliente, con los nombres del informe: estado de ahora y disponibilidad de 30 días."""
+    pares, estado = _de_zabbix(clientes, cliente_id, noc=False)
+    lista = []
+    for c, g in pares:
+        for t, nombre in zabbix._elegidos(g["portales"], c.zabbix_portales):
+            p = {"nombre": nombre, "disparador": t.get("description")}
+            caido = str(t.get("value")) == "1"
+            desde = int(t.get("lastchange") or 0) if caido else 0
+            lista.append({"id": f"{c.id}-{t['triggerid']}", "nombre": _tapar_ip(nombre_corto_portal(p)), "tipo": tipo_portal(p), "cliente": nombres.cliente(c.id),
+                          "caido": caido, "prolongada": bool(desde) and ahora.timestamp() - desde > DIAS_PROLONGADA * 86400,
+                          "desde": datetime.fromtimestamp(desde, timezone.utc) if desde else None, **zabbix_vivo.disponibilidad(g["caidas"].get(t["triggerid"], []), DIAS, ahora)})
+    lista.sort(key=lambda x: x["id"])
+    if nombres.visitas:
+        for i, x in enumerate(lista, 1):
+            x.update(id=f"p{i}", nombre=f"Portal {i}", desde=None)
+    return estado | {"lista": lista, "dias_prolongada": DIAS_PROLONGADA,
+                     "promedio": round(sum(x["disponibilidad"] for x in lista) / len(lista), 2) if lista else None}
+
+
+def _nombre_equipo(h: dict) -> str:
+    """Muchos equipos se llaman en Zabbix como su IP, que no se muestra: se usa el otro nombre o su número de Zabbix."""
+    for n in (h["nombre"], h["host"]):
+        if IP.sub("", n).strip(" -_()[]:"):
+            return _tapar_ip(n)
+    return f"Equipo {h['id']} de Zabbix"
+
+
+def noc(clientes: list[Cliente], nombres: _Nombres, cliente_id: int | None) -> dict:
+    """Equipos de los clientes con servicio NOC y los disparadores que están en problema ahora."""
+    pares, estado = _de_zabbix(clientes, cliente_id, noc=True)
+    equipos, ultimos, sevs = [], [], Counter()
+    for c, g in pares:
+        por_equipo: dict[str, list] = {}
+        for t in g["problemas"]:
+            for h in t.get("hosts") or []:
+                por_equipo.setdefault(h["hostid"], []).append(t)
+        for h in g["equipos"]:
+            ps = sorted(por_equipo.get(h["id"], []), key=lambda t: (-int(t.get("priority") or 0), -int(t.get("lastchange") or 0)))
+            pr = [{"nombre": _tapar_ip(t.get("description")), "severidad": SEVERIDAD_NOC.get(str(t.get("priority")), "Informativa"),
+                   "desde": datetime.fromtimestamp(int(t.get("lastchange") or 0), timezone.utc)} for t in ps]
+            sevs.update(x["severidad"] for x in pr)
+            e = {"id": f"{c.id}-{h['id']}", "nombre": _nombre_equipo(h), "tipo": "Otros" if h["tipo"] == "Desconocido" else h["tipo"], "cliente": nombres.cliente(c.id),
+                 "severidad": pr[0]["severidad"] if pr else None, "sin_datos": h["sin_datos"], "total": len(pr), "problemas": pr[:4]}
+            equipos.append(e)
+            ultimos += [{"equipo": e["id"], "nombre_equipo": e["nombre"], "cliente": e["cliente"], **x} for x in pr if x["severidad"] != "Informativa"]
+    equipos.sort(key=lambda x: x["id"])
+    ultimos.sort(key=lambda x: x["desde"], reverse=True)
+    if nombres.visitas:
+        for i, x in enumerate(equipos, 1):
+            x.update(id=f"e{i}", nombre=f"Equipo {i}", problemas=[])
+        ultimos = None
+    return estado | {"equipos": equipos, "por_severidad": {s: sevs.get(s, 0) for s in (*CRITICIDADES, "Informativa")}, "ultimos": ultimos and ultimos[:8]}
+
+
+def cartera(db: Session, clientes: list[Cliente], nombres: _Nombres, f: list, hoy, cliente_id: int | None) -> list[dict]:
+    """Vista «Clientes»: lo de cada cliente en 30 días, contado igual que el tablero."""
+    ini, ini_ant = hoy - timedelta(days=DIAS - 1), hoy - timedelta(days=2 * DIAS - 1)
+    por = {c.id: {"id": c.id, "nombre": nombres.cliente(c.id), "total": 0, "anterior": 0, "hoy": 0, "sin_retro": 0, "criticidad": Counter(), "dias": [0] * DIAS,
+                  "alertas": Counter(), "paises": Counter()} for c in clientes if not cliente_id or c.id == cliente_id}
+    for cli, dia, crit, estado, alerta, geo in db.execute(select(Caso.cliente_id, Caso.fecha_bitacora, Caso.criticidad, Caso.estado, Caso.alerta, Caso.geolocalizacion)
+                                                          .where(*f, Caso.fecha_bitacora.between(ini_ant, hoy))):
+        x = por.get(cli)
+        if not x:
+            continue
+        if dia < ini:
+            x["anterior"] += 1
+            continue
+        x["total"] += 1
+        x["hoy"] += dia == hoy
+        x["sin_retro"] += estado == "SIN_RETRO"
+        x["criticidad"][crit or "Sin"] += 1
+        x["dias"][(dia - ini).days] += 1
+        x["alertas"][alerta] += 1
+        x["paises"].update(p["pais"] for p in paises_de(geo))
+    for x in por.values():
+        x["alertas"] = [{"alerta": nombres.titulo(a), "total": n} for a, n in sorted(x["alertas"].items(), key=lambda y: (-y[1], y[0]))[:3]]
+        x["paises"] = [p for p, _ in sorted(x["paises"].items(), key=lambda y: (-y[1], y[0]))[:3]]
+        if nombres.visitas:
+            x["sin_retro"] = None
+    # Un cliente deshabilitado con casos recientes sigue contando, como en el mapa y el tablero
+    activos = {c.id for c in clientes if c.activo}
+    return sorted((x for x in por.values() if x["total"] or x["id"] in activos), key=lambda x: (-x["total"], x["id"]))
+
+
+def datos(db: Session, visitas: bool, cliente_id: int | None = None, vistas: list[str] | tuple = ()) -> dict:
     ahora = datetime.now(timezone.utc)
     hoy = ahora.astimezone(ZoneInfo(settings.zona_horaria)).date()
     ini, ini_ant = hoy - timedelta(days=DIAS - 1), hoy - timedelta(days=2 * DIAS - 1)
@@ -250,5 +360,9 @@ def datos(db: Session, visitas: bool, cliente_id: int | None = None) -> dict:
             "alertas": [{"alerta": nombres.titulo(a), "actual": n, "anterior": antes.get(a, 0), "tacticas": sorted(orden[t] for t in ts if t)} for a, n, ts in top],
         },
         "ataques": ataques(db, f, nombres, hoy, cliente_id),
+        # Solo lo que esta pantalla muestra: Zabbix no se consulta si ningún televisor lo pide
+        **({"portales": portales(todos, nombres, cliente_id, ahora)} if "portales" in vistas else {}),
+        **({"noc": noc(todos, nombres, cliente_id)} if "noc" in vistas else {}),
+        **({"cartera": cartera(db, todos, nombres, f, hoy, cliente_id)} if "clientes" in vistas else {}),
         "criticas": criticas,
     }

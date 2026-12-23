@@ -1,16 +1,18 @@
 /** Pantallas del SOC: vistas a pantalla completa que rotan solas y se actualizan cada 15 segundos.
  *  Se abre con /pantalla#pan_… (enlace de solo lectura) o /pantalla#ver=ID (vista previa del administrador, con su sesión). */
 import TIERRA from "./tierra.js";
+import nuevas from "./nuevas.js";
 
 const $ = (s, r = document) => r.querySelector(s);
 const CADA = 15000, DIA = 864e5, COL = { pais: "Colombia", lat: 4.6, lon: -74.1 };
 const CRIT = ["Crítica", "Alta", "Media", "Baja"], COLOR = { "Crítica": "#ff1f4b", Alta: "#ff7a1a", Media: "#ffc21a", Baja: "#3ddc97", Sin: "#7b849b" };
-const VISTAS = { mapa: ["Mapa", ["Mapa", " de amenazas"]], operacion: ["Operación", ["", "Operación ", "en vivo"]], pulso: ["Pulso", ["Pulso", " de amenazas"]], ataques: ["Ataques", ["Ataques", " y puertos"]] };
+const VISTAS = { mapa: ["Mapa", ["Mapa", " de amenazas"]], operacion: ["Operación", ["", "Operación ", "en vivo"]], pulso: ["Pulso", ["Pulso", " de amenazas"]], ataques: ["Ataques", ["Ataques", " y puertos"]],
+  portales: ["Portales", ["Portales", " web"]], noc: ["NOC", ["", "Infraestructura ", "NOC"]], clientes: ["Clientes", ["Clientes", " del SOC"]] };
 const ACCION = { permitido: ["Permitido", "#ff1f4b"], detectado: ["Solo detectado", "#ff8a2a"], bloqueado: ["Bloqueado", "#3ddc97"], sin_dato: ["Sin acción clara", "#7b849b"] };
 const llave = decodeURIComponent(location.hash.slice(1)), previa = /^ver=(\d+)$/.exec(llave)?.[1];
 
 let D = null, desfase = 0, falla = 0, esc = 1;
-const E = { v: "mapa", pausa: false, vis: false /* lo que muestra */, pide: false /* modo visitas pedido en esta pantalla */, cli: null, son: false, t0: performance.now(), tact: -1, abierta: Date.now(), vistos: null, criticas: null, cola: [], usoFiltro: 0 };
+const E = { v: "mapa", pausa: false, vis: false /* lo que muestra */, pide: false /* modo visitas pedido en esta pantalla */, cli: null, son: false, t0: performance.now(), tact: -1, abierta: Date.now(), vistos: null, criticas: null, cola: [], usoFiltro: 0, espera: 0 /* hasta cuándo no rota: alguien está tocando */, al: null, dia: -1 };
 const ahora = () => Date.now() + desfase, k = (c) => c || "Sin", acota = (x, a, b) => Math.max(a, Math.min(b, x));
 
 // ---------- formato (todo en hora de Colombia)
@@ -89,7 +91,8 @@ function pinta() {
   if (!D) return;
   const { mapa: M, operacion: O, pulso: P, ataques: A } = D, cl = D.clientes.find((c) => c.id === D.cliente);
   $("#filtro").textContent = cl && !D.pantalla.cliente_fijo ? `Solo ${cl.nombre}` : cl ? cl.nombre : ""; $("#b-cli").hidden = D.pantalla.cliente_fijo; $("#b-vis").hidden = D.pantalla.visitas; $("#b-cri").hidden = !D.pantalla.alerta_critica;
-  if (E.v === "mapa") {
+  if (N[E.v]) N[E.v].pinta();
+  else if (E.v === "mapa") {
     cuenta($("#g-fuera"), M.fuera); cuenta($("#g-total"), M.total); cuenta($("#g-paises"), M.paises.length); const cp = M.paises;
     filas($("#paises"), cp.slice(0, 9), 84, (x) => x.pais, (x) => { const b = el("button", "pais", '<span class="p"></span><span class="t"></span><span class="n"></span><i><b></b></i>'); b.onclick = () => { foco = foco?.p.pais === x.pais ? null : { p: x, t: performance.now() }; pinta(); }; $(".t", b).textContent = x.pais; return b; },
       (b, x, i) => { $(".p", b).textContent = i + 1; cuenta($(".n", b), x.total); $("i b", b).style.transform = `scaleX(${x.total / cp[0].total})`; b.classList.toggle("sel", foco?.p.pais === x.pais); b.classList.toggle("golpe", golpe === x.pais); });
@@ -127,8 +130,8 @@ function pinta() {
     vacia($("#ips"), !!A.ips && !A.ips.length, "Ninguna en este periodo");
   } else {
     const max = Math.max(1, P.alertas[0]?.actual || 1), ver = E.tact < 0 ? P.alertas.slice(0, 7) : [...P.alertas].sort((a, b) => b.tacticas.includes(E.tact) - a.tacticas.includes(E.tact)).slice(0, 7);
-    filas($("#tipos"), ver, 80, (x) => x.alerta, (x) => { const f = el("div", "tipo", '<span class="t"></span><span class="n"></span><span class="v"></span><i><b></b></i>'); $(".t", f).textContent = x.alerta; return f; },
-      (f, x) => { cuenta($(".n", f), x.actual); const v = x.anterior ? Math.round((100 * (x.actual - x.anterior)) / x.anterior) : null, s = $(".v", f); s.textContent = v === null ? "nueva" : v > 0 ? `▲ ${num(v)} %` : v < 0 ? `▼ ${-v} %` : "igual"; s.className = "v " + (v === null || v > 0 ? "sube" : v < 0 ? "baja" : "igual"); $("i b", f).style.transform = `scaleX(${x.actual / max})`; f.classList.toggle("apaga", E.tact >= 0 && !x.tacticas.includes(E.tact)); });
+    filas($("#tipos"), ver, 80, (x) => x.alerta, (x) => { const f = el("button", "tipo", '<span class="t"></span><span class="n"></span><span class="v"></span><i><b></b></i>'); $(".t", f).textContent = x.alerta; f.onclick = () => { E.al = E.al === x.alerta ? null : x.alerta; E.tact = -1; pinta(); }; return f; },
+      (f, x) => { f.classList.toggle("sel", E.al === x.alerta); cuenta($(".n", f), x.actual); const v = x.anterior ? Math.round((100 * (x.actual - x.anterior)) / x.anterior) : null, s = $(".v", f); s.textContent = v === null ? "nueva" : v > 0 ? `▲ ${num(v)} %` : v < 0 ? `▼ ${-v} %` : "igual"; s.className = "v " + (v === null || v > 0 ? "sube" : v < 0 ? "baja" : "igual"); $("i b", f).style.transform = `scaleX(${x.actual / max})`; f.classList.toggle("apaga", E.tact >= 0 && !x.tacticas.includes(E.tact)); });
     vacia($("#tipos"), !ver.length, "Sin casos en los últimos 30 días");
     const o = P.tacticas.map((t) => ({ n: t.nombre, d: t.actual - t.anterior })).sort((a, b) => b.d - a.d), g = o[0], b = o[o.length - 1], txt = (n, q) => `${num(Math.abs(n))} ${Math.abs(n) === 1 ? "caso" : "casos"} ${q}`;
     $("#d-sube").textContent = g?.d > 0 ? g.n : "Ninguna"; $("#d-sube-v").textContent = g?.d > 0 ? "▲ " + txt(g.d, "más") : ""; $("#d-baja").textContent = b?.d < 0 ? b.n : "Ninguna"; $("#d-baja-v").textContent = b?.d < 0 ? "▼ " + txt(b.d, "menos") : "";
@@ -230,7 +233,10 @@ function ritmo(t) {
   const br = ((t / 5000) % 1) * W; RX.save(); RX.beginPath(); RX.rect(br - 120, 0, 120, H); RX.clip(); traza(); g = RX.createLinearGradient(br - 120, 0, br, 0); g.addColorStop(0, "rgba(255,255,255,0)"); g.addColorStop(1, "#fff"); RX.strokeStyle = g; RX.lineWidth = 5; RX.stroke(); RX.restore();
   const q = (t / 1300) % 1, xf = x(N - 1), yf = y(E.hs[N - 1]); RX.fillStyle = "#ff003d"; RX.beginPath(); RX.arc(xf, yf, 7, 0, 7); RX.fill(); RX.strokeStyle = `rgba(255,0,61,${1 - q})`; RX.lineWidth = 3; RX.beginPath(); RX.arc(xf, yf, 7 + 18 * q, 0, 7); RX.stroke();
   RX.fillStyle = "#a3acc0"; RX.font = "18px Aspekta"; for (let i = 0; i < N - 2; i += 5) { RX.textAlign = i ? "center" : "left"; RX.fillText(h[i].dia.slice(8) + "/" + h[i].dia.slice(5, 7), x(i), H - 4); } RX.textAlign = "right"; RX.fillText("hoy", W - 6, H - 4);
+  if (E.dia >= 0 && E.dia < N) { const i = E.dia, a = x(i), b = y(E.hs[i]), tx = `${h[i].dia.slice(8)}/${h[i].dia.slice(5, 7)}: ${num(h[i].total)} ${h[i].total === 1 ? "caso" : "casos"}`; RX.strokeStyle = "rgba(255,255,255,.45)"; RX.lineWidth = 2; RX.beginPath(); RX.moveTo(a, 0); RX.lineTo(a, base); RX.stroke(); RX.fillStyle = "#fff"; RX.beginPath(); RX.arc(a, b, 7, 0, 7); RX.fill(); RX.font = "600 20px Sora"; const w = RX.measureText(tx).width + 28, l = acota(a - w / 2, 0, W - w); RX.fillStyle = "#eef1f8"; RX.beginPath(); RX.roundRect(l, 0, w, 36, 9); RX.fill(); RX.fillStyle = "#0a0d18"; RX.textAlign = "left"; RX.fillText(tx, l + 14, 25); }
 }
+
+rc.onpointermove = (e) => { const b = rc.getBoundingClientRect(), n = D?.operacion.por_dia.length || 30; E.dia = acota(Math.round((((e.clientX - b.left) / esc - 8) / (1074 - 26)) * (n - 1)), 0, n - 1); }; rc.onpointerleave = () => (E.dia = -1);
 
 // ---------- radar de tácticas MITRE
 const dc = $("#radar"), DX = dc.getContext("2d"), CX = 450, CY = 440, RR = 300;
@@ -245,12 +251,12 @@ function radar(t) {
   const poli = (v) => { DX.beginPath(); v.forEach((n, i) => DX[i ? "lineTo" : "moveTo"](Math.cos(ang(i)) * rad(n), Math.sin(ang(i)) * rad(n))); DX.closePath(); };
   poli(E.bs); DX.setLineDash([9, 8]); DX.strokeStyle = "#8b95b0"; DX.lineWidth = 2.5; DX.stroke(); DX.setLineDash([]); poli(E.as); DX.fillStyle = "rgba(255,0,61,.2)"; DX.fill(); DX.strokeStyle = "#ff003d"; DX.lineWidth = 4; DX.stroke();
   l.forEach(({ nombre }, i) => {
-    const a = ang(i), d = (((gi - a) % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2), b = Math.max(0, 1 - d / 1.5), s = E.tact === i, x = Math.cos(a), y = Math.sin(a), r = rad(E.as[i]); DX.fillStyle = "#fff"; DX.shadowColor = "#ff003d"; DX.shadowBlur = 30 * b; DX.beginPath(); DX.arc(x * r, y * r, 6 + 8 * b + (s ? 5 : 0), 0, 7); DX.fill(); DX.shadowBlur = 0;
+    const a = ang(i), d = (((gi - a) % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2), b = Math.max(0, 1 - d / 1.5), s = E.tact === i || !!E.al && !!D.pulso.alertas.find((q) => q.alerta === E.al)?.tacticas.includes(i), x = Math.cos(a), y = Math.sin(a), r = rad(E.as[i]); DX.fillStyle = "#fff"; DX.shadowColor = "#ff003d"; DX.shadowBlur = 30 * b; DX.beginPath(); DX.arc(x * r, y * r, 6 + 8 * b + (s ? 5 : 0), 0, 7); DX.fill(); DX.shadowBlur = 0;
     const p = nombre.split(" "), m = Math.ceil(p.length / 2), li = nombre.length > 14 && p.length > 1 ? [p.slice(0, m).join(" "), p.slice(m).join(" ")] : [nombre], lx = x * (RR + 30), y0 = y * (RR + 34) - (li.length * 24 + 28) / 2 + 20 + (y < -0.95 ? -14 : y > 0.95 ? 14 : 0); DX.textAlign = Math.abs(x) < 0.1 ? "center" : x > 0 ? "left" : "right";
     DX.fillStyle = s ? "#ff8aa3" : `rgb(${195 + 60 * b},${202 + 53 * b},${218 + 37 * b})`; DX.font = "500 20px Aspekta"; li.forEach((z, j) => DX.fillText(z, lx, y0 + j * 23)); DX.fillStyle = "#fff"; DX.font = `600 ${27 + 6 * b}px Sora`; DX.fillText(num(E.as[i]), lx, y0 + li.length * 23 + 7);
   });
 }
-dc.onclick = (e) => { if (!D) return; const N = D.pulso.tacticas.length, b = dc.getBoundingClientRect(), x = (e.clientX - b.left) / esc - CX, y = (e.clientY - b.top) / esc - CY, i = (Math.round((Math.atan2(y, x) + Math.PI / 2) / ((2 * Math.PI) / N)) + N) % N; E.tact = Math.hypot(x, y) < 26 || E.tact === i ? -1 : i; pinta(); };
+dc.onclick = (e) => { if (!D) return; const N = D.pulso.tacticas.length, b = dc.getBoundingClientRect(), x = (e.clientX - b.left) / esc - CX, y = (e.clientY - b.top) / esc - CY, i = (Math.round((Math.atan2(y, x) + Math.PI / 2) / ((2 * Math.PI) / N)) + N) % N; E.al = null; E.tact = Math.hypot(x, y) < 26 || E.tact === i ? -1 : i; pinta(); };
 
 // ---------- flujo: origen → puerto → acción. El ancho es la cantidad de casos; el color, la acción
 const fc = $("#flujo"), FX = fc.getContext("2d"), FW = 1074, FH = 462, COLX = [262, 560, 846], BAR = 12;
@@ -299,13 +305,16 @@ function flujo(t, dt) {
   FX.globalAlpha = 1; FX.textBaseline = "alphabetic";
 }
 
+// ---------- portales, NOC y clientes
+const N = nuevas({ $, el, cuenta, filas, vacia, num, acota, hhmm, corto, E, CRIT, COLOR, datos: () => D || {}, escala: () => esc, repinta: () => pinta(), ahora, filtra: (i) => { E.cli = i; E.usoFiltro = Date.now(); trae(); } });
+
 // ---------- navegación y controles
-function ajusta() { esc = Math.min(innerWidth / 1920, innerHeight / 1080); $("#stage").style.transform = `translate(-50%,-50%) scale(${esc})`; const q = acota(esc * devicePixelRatio, 0.6, 2); [[gc, 940, 940], [rc, 1074, 166], [dc, 900, 890], [fc, FW, FH]].forEach(([c, w, h]) => { c.width = w * q; c.height = h * q; }); }
+function ajusta() { esc = Math.min(innerWidth / 1920, innerHeight / 1080); $("#stage").style.transform = `translate(-50%,-50%) scale(${esc})`; const q = acota(esc * devicePixelRatio, 0.6, 2); [[gc, 940, 940], [rc, 1074, 166], [dc, 900, 890], [fc, FW, FH], ...N.lienzos.map((l) => [l.c, l.w, l.h])].forEach(([c, w, h]) => { c.width = w * q; c.height = h * q; }); }
 function ir(v) {
   E.v = v; E.t0 = performance.now(); E.tact = -1; for (const s of document.querySelectorAll(".vista")) s.classList.toggle("on", s.id === "v-" + v);
   for (const b of $("#nav").children) { b.classList.toggle("on", b.dataset.v === v); b.lastChild.style.transform = ""; }
   const [a, b, c] = VISTAS[v][1], h = $("#titulo"), em = el("em"); h.replaceChildren(); em.textContent = c || a; if (c) h.append(b, em); else h.append(em, b);
-  E.hs = E.as = E.bs = E.fl = E.nodo = null; anim.clear(); pinta(); if (v === "mapa") setTimeout(pasoMapa, 900);
+  E.hs = E.as = E.bs = E.fl = E.nodo = E.al = null; E.espera = 0; N.reinicia(); anim.clear(); pinta(); if (v === "mapa") setTimeout(pasoMapa, 900);
 }
 function mueve(n) { const l = [...$("#nav").children].map((b) => b.dataset.v); if (l.length) ir(l[(l.indexOf(E.v) + n + l.length) % l.length]); }
 function tecla(t) {
@@ -323,14 +332,15 @@ function bot() { $("#b-pausa").setAttribute("aria-pressed", E.pausa); $("#b-paus
 addEventListener("keydown", (e) => { if (e.ctrlKey || e.altKey || e.metaKey) return; if (e.key === " " || e.key.startsWith("Arrow")) e.preventDefault(); tecla(e.key); });
 $("#ctl").onclick = (e) => { const b = e.target.closest("button"); if (b) { b.blur(); tecla(b.dataset.k); } }; $("#critica").onclick = finCritica;
 let q; const despierta = () => { document.body.classList.remove("quieto"); clearTimeout(q); q = setTimeout(() => document.body.classList.add("quieto"), 5000); }; for (const x of ["pointermove", "pointerdown", "keydown"]) addEventListener(x, despierta); despierta();
+for (const v of document.querySelectorAll(".vista")) v.addEventListener("pointerdown", () => { E.espera = Math.max(E.espera, performance.now() + 45e3); });   // al tocar una vista, no cambia mientras se usa
 addEventListener("resize", ajusta); addEventListener("hashchange", () => location.reload()); ajusta();
 
 let ta = performance.now();
 function cuadro(t) {
   const dt = Math.min(100, t - ta); ta = t; pasoCuentas(t);
   if (D) {
-    if (E.v === "mapa") globo(t, dt); else if (E.v === "operacion") ritmo(t); else if (E.v === "ataques") flujo(t, dt); else radar(t);
-    if (enCritica()) E.t0 += dt; const una = $("#nav").children.length < 2, p = E.pausa || una ? 0 : (t - E.t0) / (D.pantalla.segundos * 1000), n = $("#nav .on"); if (n) n.lastChild.style.transform = `scaleX(${acota(p, 0, 1)})`; if (p >= 1) mueve(1);
+    if (N[E.v]) N[E.v].dibuja(t, dt); else if (E.v === "mapa") globo(t, dt); else if (E.v === "operacion") ritmo(t); else if (E.v === "ataques") flujo(t, dt); else radar(t);
+    if (enCritica() || t < E.espera) E.t0 += dt; const una = $("#nav").children.length < 2, p = E.pausa || una ? 0 : (t - E.t0) / (D.pantalla.segundos * 1000), n = $("#nav .on"); if (n) n.lastChild.style.transform = `scaleX(${acota(p, 0, 1)})`; if (p >= 1) mueve(1);
   }
   requestAnimationFrame(cuadro);
 }

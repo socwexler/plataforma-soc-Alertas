@@ -122,6 +122,38 @@ ZBX_ITEMS = [{"hostid": "101", "key_": "agent.ping", "lastclock": str(int(_ESTE_
              {"hostid": "102", "key_": "agent.ping", "lastclock": str(int(_ESTE_MOMENTO - 3 * 86400))}]
 
 
+# Grupo «Grupo Prueba Vivo» (id 8): lo que ven las pantallas del SOC, con horas relativas a ahora.
+_H = lambda horas: str(int(_ESTE_MOMENTO - horas * 3600))  # noqa: E731
+_PV = lambda tipo, nombre: f'MONITOREO {tipo} - Indisponibilidad del servicio web - "{nombre}"'  # noqa: E731
+_IF = lambda disp: [{"ip": "10.77.0.5", "dns": "", "type": "1", "main": "1", "available": disp, "error": ""}]  # noqa: E731
+ZV_HOSTS = [
+    {"hostid": "201", "host": "srv-vivo", "name": "srv-vivo", "status": "0", "parentTemplates": [{"name": "Linux by Zabbix agent"}], "inventory": [], "interfaces": _IF("1")},
+    {"hostid": "202", "host": "10.77.0.5", "name": "10.77.0.5", "status": "0", "parentTemplates": [], "inventory": [], "interfaces": _IF("2")},
+    {"hostid": "203", "host": "Portales_VIVO", "name": "Portales VIVO", "status": "0", "parentTemplates": [], "inventory": [], "interfaces": []}]
+ZV_TRIGGERS = [
+    {"triggerid": "801", "description": _PV("EXTERNO", "Vivo Uno"), "priority": "4", "h": "203", "value": "0", "lastchange": _H(216)},
+    {"triggerid": "802", "description": _PV("EXTERNO", "Vivo Dos"), "priority": "4", "h": "203", "value": "1", "lastchange": _H(2)},
+    {"triggerid": "803", "description": _PV("INTERNO", "Vivo Viejo"), "priority": "4", "h": "203", "value": "1", "lastchange": _H(2400)},   # Zabbix ya borró su evento
+    {"triggerid": "804", "description": _PV("EXTERNO", "Vivo Largo"), "priority": "4", "h": "203", "value": "1", "lastchange": _H(2160)},
+    {"triggerid": "901", "description": "CPU alta en 10.77.0.9", "priority": "4", "h": "201", "value": "1", "lastchange": _H(1)},
+    {"triggerid": "902", "description": "Cambió la versión", "priority": "1", "h": "202", "value": "1", "lastchange": _H(3)},
+    {"triggerid": "903", "description": "Reinicio reciente", "priority": "2", "h": "202", "value": "1", "lastchange": _H(5)},
+    {"triggerid": "904", "description": "Ya resuelto", "priority": "5", "h": "201", "value": "0", "lastchange": _H(7)}]
+ZV_EVENTOS = [{"eventid": i, "clock": c, "name": "", "severity": "4", "objectid": t, "r_eventid": r, "hosts": [{"name": "Portales VIVO"}]}
+              for i, t, c, r in (("2001", "801", _H(240), "r2001"), ("2002", "802", _H(2), "0"), ("2004", "804", _H(2160), "0"))]
+ZBX_RECUP["r2001"] = int(_H(216))       # estuvo caído 24 horas
+ZBX_ITEMS += [{"hostid": "201", "key_": "agent.ping", "lastclock": _H(0.1)}, {"hostid": "202", "key_": "agent.ping", "lastclock": _H(80)}]
+
+
+def zabbix_vivo(m: str, p: dict) -> list:
+    if m == "host.get":
+        return ZV_HOSTS
+    nombre = {h["hostid"]: h["name"] for h in ZV_HOSTS}
+    texto, valor = ((p.get("search") or {}).get("description") or "").lower(), (p.get("filter") or {}).get("value")
+    return [{**{k: v for k, v in t.items() if k != "h"}, "hosts": [{"hostid": t["h"], "name": nombre[t["h"]]}]}
+            for t in ZV_TRIGGERS if texto in t["description"].lower() and valor in (None, t["value"])]
+
+
 def zabbix(cuerpo: bytes, cab) -> tuple[int, dict]:
     try:
         q = json.loads(cuerpo)
@@ -142,7 +174,9 @@ def zabbix(cuerpo: bytes, cab) -> tuple[int, dict]:
         if p.get("countOutput"):
             return ok("3")
         nombres = (p.get("filter") or {}).get("name") or []
-        return ok([{"groupid": "7", "name": "Grupo Prueba NOC"}] if "Grupo Prueba NOC" in nombres else [])
+        return ok([{"groupid": g, "name": n} for g, n in (("7", "Grupo Prueba NOC"), ("8", "Grupo Prueba Vivo")) if n in nombres])
+    if m in ("host.get", "trigger.get") and p.get("groupids") == ["8"]:
+        return ok(zabbix_vivo(m, p))
     if m == "host.get":
         if p.get("groupids") != ["7"]:
             return ok([])
@@ -164,7 +198,7 @@ def zabbix(cuerpo: bytes, cab) -> tuple[int, dict]:
                 return 400, {}
             return ok([por_id[e] for e in p["eventids"] if e in por_id])
         desde, hasta = int(p.get("time_from", 0)), int(p.get("time_till", 2 ** 40))
-        evs = [e for e in ZBX_EVENTOS if desde <= int(e["clock"]) <= hasta]
+        evs = [e for e in ZBX_EVENTOS + (ZV_EVENTOS if p.get("objectids") else []) if desde <= int(e["clock"]) <= hasta]
         if p.get("objectids") is not None:
             evs = [e for e in evs if e["objectid"] in p["objectids"]]
         elif p.get("groupids") != ["7"]:

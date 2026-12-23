@@ -3,8 +3,19 @@ import { api } from "../api";
 import { copiarTexto, fechaHora } from "../util";
 import { Campo, Confirmar, Modal, MsgError } from "./Ui";
 
-const VISTAS = { mapa: ["Mapa de amenazas", "globo con el país de cada caso"], operacion: ["Operación en vivo", "alertas por tratar, SLA y últimos casos"], pulso: ["Pulso de amenazas", "tácticas MITRE y alertas más repetidas"], ataques: ["Ataques y puertos", "origen, puerto y acción del firewall; firmas e IP externas que se repiten"] };
-const NUEVA = { nombre: "", vistas: Object.keys(VISTAS), segundos: 25, visitas: false, alerta_critica: true, cliente_id: "", activa: true };
+const VISTAS = {
+  mapa: ["Mapa de amenazas", "globo con el país de cada caso"],
+  operacion: ["Operación en vivo", "alertas por tratar, SLA y últimos casos"],
+  pulso: ["Pulso de amenazas", "tácticas MITRE y alertas más repetidas"],
+  ataques: ["Ataques y puertos", "origen, puerto y acción del firewall; firmas e IP externas que se repiten"],
+  portales: ["Portales web", "un hexágono por portal: en línea o caído, y disponibilidad de 30 días (Zabbix)"],
+  noc: ["Infraestructura NOC", "un punto por equipo y sus problemas abiertos (Zabbix)"],
+  clientes: ["Clientes", "burbujas por cantidad de casos, con el resumen de cada cliente"],
+};
+const nombreV = (v) => VISTAS[v]?.[0] || v;
+/** Combinaciones para que cada televisor muestre algo distinto. */
+const SUGERIDAS = [["Amenazas", ["mapa", "pulso"]], ["Operación", ["operacion", "clientes"]], ["Ataques", ["ataques"]], ["Disponibilidad", ["portales", "noc"]]];
+const NUEVA = { nombre: "", vistas: ["mapa", "operacion"], segundos: 25, visitas: false, alerta_critica: true, cliente_id: "", activa: true };
 const enlaceDe = (e) => `${window.location.origin}/pantalla#${e}`;
 const enUso = (p) => p.activa && p.ultimo_uso && Date.now() - new Date(p.ultimo_uso) < 3 * 60e3;
 
@@ -21,7 +32,8 @@ export default function Pantallas() {
   const cargar = () => api("/pantallas").then(setLista).catch(setError);
   useEffect(() => { cargar(); api("/clientes").then(setClientes).catch(() => {}); }, []);
   const set = (k) => (e) => setF((x) => ({ ...x, [k]: e.target.type === "checkbox" ? e.target.checked : e.target.value }));
-  const vista = (v) => (e) => setF((x) => ({ ...x, vistas: e.target.checked ? [...x.vistas, v] : x.vistas.filter((y) => y !== v) }));
+  const alterna = (l, v) => (l.includes(v) ? l.filter((y) => y !== v) : [...l, v]);
+  const sube = (v) => setF((x) => { const l = [...x.vistas], i = l.indexOf(v); [l[i - 1], l[i]] = [l[i], l[i - 1]]; return { ...x, vistas: l }; });
   const mostrar = (r) => { setCopiado(false); setEnlace(r); };
   const datosDe = (p) => ({ nombre: p.nombre, vistas: p.vistas, segundos: Number(p.segundos), visitas: p.visitas, alerta_critica: p.alerta_critica, cliente_id: p.cliente_id ? Number(p.cliente_id) : null, activa: p.activa });
   const guardar = async () => {
@@ -32,7 +44,7 @@ export default function Pantallas() {
     } catch (e) { setError(e); }
     setOcupado(false);
   };
-  const cambiar = async (p, x) => { setError(null); try { await api(`/pantallas/${p.id}`, { metodo: "PUT", datos: datosDe({ ...p, ...x }) }); cargar(); } catch (e) { setError(e); } };
+  const cambiar = async (p, x) => { setError(null); setOcupado(true); try { await api(`/pantallas/${p.id}`, { metodo: "PUT", datos: datosDe({ ...p, ...x }) }); await cargar(); } catch (e) { setError(e); } setOcupado(false); };
 
   return (
     <div className="panel">
@@ -43,7 +55,10 @@ export default function Pantallas() {
         {(lista || []).map((p) => (
           <tr key={p.id} className={p.activa ? "" : "inactiva"}>
             <td><b>{p.nombre}</b><div className="tenue">{p.creada_por}</div></td>
-            <td>{p.vistas.map((v) => VISTAS[v]?.[0] || v).join(", ")}{p.vistas.length > 1 && <div className="tenue">cambia cada {p.segundos} s</div>}</td>
+            <td><div className="vistas-pan" role="group" aria-label={`Vistas de ${p.nombre}`}>
+              {[...p.vistas, ...Object.keys(VISTAS).filter((v) => !p.vistas.includes(v))].map((v) => { const si = p.vistas.includes(v), unica = si && p.vistas.length === 1; return (
+                <button key={v} type="button" aria-pressed={si} disabled={unica || ocupado} title={unica ? "Debe quedar al menos una vista" : `${si ? "Quitar" : "Mostrar"}: ${VISTAS[v]?.[1] || v}`} onClick={() => cambiar(p, { vistas: alterna(p.vistas, v) })}>{si && p.vistas.length > 1 && <b>{p.vistas.indexOf(v) + 1}</b>}{nombreV(v)}</button>); })}
+            </div>{p.vistas.length > 1 && <div className="tenue">cambia cada {p.segundos} s</div>}</td>
             <td>{p.cliente || "Todos los clientes"}<div className="tenue">{p.visitas ? "modo visitas" : "modo SOC"}{p.alerta_critica ? "" : " · sin alerta crítica"}</div></td>
             <td>{p.ultimo_uso ? fechaHora(p.ultimo_uso) : "Sin uso"}</td>
             <td>{!p.activa ? "Deshabilitada" : enUso(p) ? "Conectada" : "Habilitada"}</td>
@@ -58,11 +73,12 @@ export default function Pantallas() {
           </tr>))}
         {lista && !lista.length && <tr><td colSpan={6} className="vacio">Sin pantallas. Agregue una por cada televisor.</td></tr>}
       </tbody></table></div>
-      <p className="tenue" style={{ margin: "10px 0 0" }}>Los cambios llegan solos al televisor en unos 15 segundos. Con «Modo visitas» el servidor deja de enviar los nombres de los clientes, el SLA y los tiempos.</p>
+      <p className="tenue" style={{ margin: "10px 0 0" }}>Haga clic en una vista para mostrarla o quitarla de esa pantalla; el número es el orden en que rotan (se cambia en «Editar»). Los cambios llegan solos al televisor en unos 15 segundos. Con «Modo visitas» el servidor deja de enviar los nombres de los clientes, el SLA y los tiempos.</p>
 
       {f && (
         <Modal titulo={f.id ? `Editar ${f.nombre}` : "Agregar pantalla"} onCerrar={() => setF(null)} pie={<><button className="btn" onClick={() => setF(null)}>Cancelar</button><button className="btn primario" disabled={ocupado || !f.vistas.length || f.nombre.trim().length < 2} onClick={guardar}>{f.id ? "Guardar" : "Crear y ver el enlace"}</button></>}>
           <MsgError e={error} />
+          {!f.id && <div className="vistas-pan" style={{ marginBottom: 14 }}><span className="tenue">Sugerencias:</span>{SUGERIDAS.map(([n, v]) => <button key={n} type="button" aria-pressed={f.vistas.join() === v.join()} title={v.map(nombreV).join(" y ")} onClick={() => setF((x) => ({ ...x, vistas: v, nombre: !x.nombre.trim() || SUGERIDAS.some(([s]) => s === x.nombre) ? n : x.nombre }))}>{n}</button>)}</div>}
           <div className="grid g2">
             <Campo etiqueta="Nombre" ayuda="dónde está el televisor"><input value={f.nombre} onChange={set("nombre")} maxLength={80} /></Campo>
             <Campo etiqueta="Segundos por vista" ayuda="de 10 a 600"><input type="number" min={10} max={600} value={f.segundos} onChange={set("segundos")} /></Campo>
@@ -72,8 +88,10 @@ export default function Pantallas() {
               <label className="check"><input type="checkbox" checked={f.visitas} onChange={set("visitas")} /> Modo visitas (sin nombres de clientes ni SLA)</label>
             </div>
           </div>
-          <h3 style={{ margin: "14px 0 6px" }}>Vistas</h3>
-          {Object.entries(VISTAS).map(([v, [t, d]]) => <label key={v} className="check"><input type="checkbox" checked={f.vistas.includes(v)} onChange={vista(v)} /><span>{t}<span className="ayuda"> · {d}</span></span></label>)}
+          <h3 style={{ margin: "14px 0 6px" }}>Vistas <span className="ayuda" style={{ fontWeight: 400 }}>rotan en este orden</span></h3>
+          {[...f.vistas, ...Object.keys(VISTAS).filter((v) => !f.vistas.includes(v))].map((v) => { const i = f.vistas.indexOf(v); return (
+            <div key={v} className="vista-fila"><label className="check"><input type="checkbox" checked={i >= 0} onChange={() => setF((x) => ({ ...x, vistas: alterna(x.vistas, v) }))} /><span>{i >= 0 && `${i + 1}. `}{nombreV(v)}<span className="ayuda"> · {VISTAS[v]?.[1]}</span></span></label>
+              {i > 0 && <button type="button" className="btn chico" aria-label={`Subir ${nombreV(v)}`} onClick={() => sube(v)}>Subir</button>}</div>); })}
         </Modal>
       )}
       {enlace && (
