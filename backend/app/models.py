@@ -536,7 +536,7 @@ class ClaveApi(Base):
     cliente: Mapped[Cliente | None] = relationship(lazy="joined")
 
 
-VISTAS_PANTALLA = ("mapa", "operacion", "pulso")
+VISTAS_PANTALLA = ("mapa", "operacion", "pulso", "ataques")
 
 
 class Pantalla(Base):

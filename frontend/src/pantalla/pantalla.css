@@ -116,3 +116,20 @@ footer .esp{flex:1;text-align:right;white-space:nowrap}
 .sin-sla .con-sla{display:none!important}body:not(.sin-sla) .alt-sla{display:none!important}
 .sin-relojes .con-relojes{display:none!important}body:not(.sin-relojes) .alt-relojes{display:none!important}
 [hidden]{display:none!important}
+/* vista 4: ataques y puertos */
+.permitido{--k:var(--c)}.detectado{--k:var(--h)}.bloqueado{--k:var(--l)}
+#flujo{cursor:pointer}
+#puertos{display:grid;grid-template-columns:repeat(7,1fr);gap:14px;margin-top:18px}
+.puerto{background:rgba(255,255,255,.045);border:1px solid var(--line);border-radius:16px;padding:14px 16px;text-align:left;min-width:0;transition:border-color .4s,background .4s}
+.puerto.sel,.puerto:hover{border-color:var(--line2);background:rgba(255,255,255,.09)}
+.puerto b{font:600 34px/1.1 Sora;display:block}.puerto small{display:block;font-size:17px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:3px;min-height:24px}
+.puerto .n{font-size:26px;display:block;margin-top:10px}.puerto .v{font-size:18px;display:block}
+.firma{display:grid;grid-template-columns:1fr auto 64px;gap:4px 16px;align-items:center;height:62px}
+.firma .t{font:500 22px Aspekta;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.firma .n{font-size:26px;text-align:right}
+.firma .tag{font-size:15px;padding:4px 10px}.firma .tag.permitido{color:#fff;background:#d4002f}.firma .tag:empty{visibility:hidden}
+.firma i{grid-column:1/4;height:5px;border-radius:5px;background:rgba(255,255,255,.08);overflow:hidden}
+.firma i b{display:block;height:100%;border-radius:5px;background:linear-gradient(90deg,#c4002f,#ff3b66);transform-origin:left;transition:transform .9s var(--ease)}
+.ipx{display:grid;grid-template-columns:1fr auto;gap:0 16px;height:54px;align-content:center;line-height:1.15;border-left:4px solid var(--k,#7b849b);padding-left:16px}
+.ipx .ip{font:600 25px Sora;font-variant-numeric:tabular-nums}.ipx .c{font:600 21px Sora;text-align:right}.ipx small{font-size:18px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.ipx small+small{text-align:right}
+#ips-vis{text-align:center;margin-top:52px}#ips-vis .n{font-size:120px;line-height:1.1;color:#ff5b7d}#ips-vis span{font-size:25px;color:var(--muted);display:block;max-width:460px;margin:12px auto 0;line-height:1.35}
+#nav button,#ctl button,#filtro{white-space:nowrap}

@@ -76,6 +76,26 @@ r = await de("?visitas=false"); ver("la pantalla no puede quitarlo", r.visitas =
 [s, r] = await j(T.LIDER, "/pantallas", "POST", { nombre: "Solo PNT", vistas: ["operacion"], cliente_id: cli.id }); const p2 = r, e2 = r.enlace, otro = (await j(A, "/clientes"))[1].find((c) => c.id !== cli.id);
 r = await de(otro ? "?cliente=" + otro.id : "", e2); ver("cliente fijo", r.cliente === cli.id && r.mapa.total === 5 && r.clientes.length === 1 && r.pantalla.cliente_fijo === true, [r.cliente, r.mapa.total, r.clientes]); ver("cliente inexistente", (await tv(e1, "?cliente=999999"))[0] === 422);
 
+// ---------- ataques y puertos: lo que el analista escribe en el análisis
+await j(T.LIDER, "/pantallas/" + p1.id, "PUT", { ...base, vistas: ["ataques", "mapa"] }); const a0 = (await de()).ataques;
+ver("la vista se puede elegir y está vacía", (await de()).pantalla.vistas.join() === "mapa,ataques" && a0.con_datos === 0 && a0.flujo.length === 0 && a0.puertos.length === 0 && a0.ips.length === 0, a0);
+const bloque = "DETALLES DEL EVENTO\n\nSOURCE IP: 192.168.128.131\nDESTINATION IP: 172.16.2.54\nDESTINATION PORT: 53\nFIREWALL ACTION: detected\nFIREWALL RULE: 693\nATTACK NAME: DNS.Undersized.Message\n\nSe evidenció tráfico DNS.";
+await crea({ alerta: "Ataque A", geolocalizacion: "N/A", analisis: bloque });
+await crea({ alerta: "Ataque B", geolocalizacion: "Brasil", reporting_ip: "9.9.9[.]9", analisis: "IP ORIGEN: 8.8.4[.]4 / 9.9.9.9\nIP DESTINO: 172.16.2[.]54\nPUERTO DESTINO: 445, 3389 (2 eventos)\nACCIÓN FIREWALL: DENY\nFIRMA IPS: Firma.Prueba (ID: 77)" });
+await crea({ alerta: "Ataque C", geolocalizacion: "Brazil", analisis: "SOURCE IP / IP ORIGEN:\n8.8.4[.]4\n10.0.0[.]9\n\nDESTINATION TCP/UDP PORT: 445\nFIREWALL ACTION: DETECTED (PERMITIDO)\nATTACK NAME: firma.prueba" });
+const x5 = await crea({ alerta: "Ataque anulado", geolocalizacion: "Brasil", analisis: "SOURCE IP: 8.8.4.4\nDESTINATION PORT: 21\nFIREWALL ACTION: allow" }); await j(T.N2, `/casos/${x5.id}/anular`, "POST", { motivo: "Prueba de pantallas" });
+await crea({ alerta: "Sin datos", geolocalizacion: "N/A", analisis: "ACCIONES RECOMENDADAS: bloquear la IP\nUSUARIO: x" });
+let q4 = (await de()).ataques; const fl = (o, p, a) => q4.flujo.find((x) => x.origen === o && x.puerto === p && x.accion === a)?.total;
+ver("flujo: origen, puerto y acción", q4.con_datos === 3 && q4.flujo.length === 3 && fl("Red interna", "53", "detectado") === 1 && fl("Brasil", "445", "bloqueado") === 1 && fl("Brasil", "445", "permitido") === 1, q4.flujo);
+ver("puertos con su servicio", q4.puertos.map((p) => `${p.puerto}:${p.actual}`).join() === "445:2,53:1,3389:1" && q4.puertos[0].servicio === "Archivos SMB" && q4.puertos[1].servicio === "DNS", q4.puertos);
+ver("firmas sin importar mayúsculas ni el identificador", q4.firmas.length === 2 && q4.firmas[0].nombre.toLowerCase() === "firma.prueba" && q4.firmas[0].actual === 2 && q4.firmas[1].nombre === "DNS.Undersized.Message" && q4.firmas[1].accion === "detectado", q4.firmas);
+ver("IP externa repetida, sin la del equipo que reporta", q4.ips.length === 1 && q4.ips[0].ip === "8.8.4.4" && q4.ips[0].casos === 2 && q4.ips[0].pais === "Brasil" && q4.ips[0].accion === "permitido", q4.ips);
+const antesIp = (await de("")).ataques; ver("con un solo cliente no cruza", !antesIp.ips.some((x) => x.ip === "8.8.4.4"), antesIp.ips);
+await crea({ cliente_id: otro.id, alerta: "Ataque D", analisis: "SOURCE IP: 8.8.4.4 y 9.9.9.9\nFIREWALL ACTION: allow" }); const todas = (await de("")).ataques;
+ver("IP en varios clientes", todas.ips_total === antesIp.ips_total + 1 && todas.ips.length <= 6 && !todas.ips.some((x) => x.ip === "9.9.9.9") && todas.ips.every((x) => x.clientes.length > 1), todas.ips);
+ver("nunca una IP interna", !/192\.168\.|172\.16\.|10\.0\.0/.test(JSON.stringify(await de(""))));
+r = await de("?visitas=true"); ver("visitas: ninguna IP, solo cuántas", r.ataques.ips === null && r.ataques.ips_total === todas.ips_total && !/\d{1,3}(\.\d{1,3}){3}/.test(JSON.stringify(r)) && sensible(r).length === 0);
+
 // ---------- vista previa, enlace nuevo, deshabilitar y eliminar
 ver("vista previa del administrador", (await j(T.LIDER, `/pantallas/${p2.id}/datos`))[1].cliente === cli.id); for (const k of ["N1", "N2", "CISO"]) ver("vista previa vedada " + k, (await j(T[k], `/pantallas/${p2.id}/datos`))[0] === 403);
 [s, r] = await j(T.LIDER, `/pantallas/${p2.id}/enlace`, "POST"); ver("enlace nuevo", s === 200 && r.enlace !== e2 && (await tv(e2))[0] === 401 && (await tv(r.enlace))[0] === 200); const e3 = r.enlace;
@@ -88,6 +108,6 @@ const h = await fetch(W + "/pantalla"), html = await h.text(), csp = h.headers.g
 ver("la página abre", h.status === 200 && html.includes("Pantalla SOC") && !html.includes('id="root"')); ver("con la política de seguridad", /script-src 'self'(;|$)/.test(csp) && /frame-ancestors 'none'/.test(csp) && !/<script(?![^>]*\bsrc=)/.test(html), csp);
 for (const u of [...html.matchAll(/(?:src|href)="(\/assets\/[^"]+)"/g)].map((x) => x[1])) ver("recurso " + u, (await fetch(W + u)).status === 200);
 ver("la aplicación sigue igual", (await (await fetch(W + "/casos")).text()).includes('id="root"'));
-await j(T.LIDER, "/pantallas/" + p1.id, "PUT", { ...base, vistas: ["mapa", "operacion", "pulso"] });
+await j(T.LIDER, "/pantallas/" + p1.id, "PUT", { ...base, vistas: ["mapa", "operacion", "pulso", "ataques"] });
 console.log(f ? `FALLOS: ${f} de ${n}` : `TODO BIEN: ${n} comprobaciones`);
 process.exit(f ? 1 : 0);

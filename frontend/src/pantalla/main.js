@@ -1,11 +1,12 @@
-/** Pantallas del SOC: tres vistas a pantalla completa que rotan solas y se actualizan cada 15 segundos.
+/** Pantallas del SOC: vistas a pantalla completa que rotan solas y se actualizan cada 15 segundos.
  *  Se abre con /pantalla#pan_… (enlace de solo lectura) o /pantalla#ver=ID (vista previa del administrador, con su sesión). */
 import TIERRA from "./tierra.js";
 
 const $ = (s, r = document) => r.querySelector(s);
 const CADA = 15000, DIA = 864e5, COL = { pais: "Colombia", lat: 4.6, lon: -74.1 };
 const CRIT = ["Crítica", "Alta", "Media", "Baja"], COLOR = { "Crítica": "#ff1f4b", Alta: "#ff7a1a", Media: "#ffc21a", Baja: "#3ddc97", Sin: "#7b849b" };
-const VISTAS = { mapa: ["Mapa de amenazas", ["Mapa", " de amenazas"]], operacion: ["Operación en vivo", ["", "Operación ", "en vivo"]], pulso: ["Pulso de amenazas", ["Pulso", " de amenazas"]] };
+const VISTAS = { mapa: ["Mapa", ["Mapa", " de amenazas"]], operacion: ["Operación", ["", "Operación ", "en vivo"]], pulso: ["Pulso", ["Pulso", " de amenazas"]], ataques: ["Ataques", ["Ataques", " y puertos"]] };
+const ACCION = { permitido: ["Permitido", "#ff1f4b"], detectado: ["Solo detectado", "#ff8a2a"], bloqueado: ["Bloqueado", "#3ddc97"], sin_dato: ["Sin acción clara", "#7b849b"] };
 const llave = decodeURIComponent(location.hash.slice(1)), previa = /^ver=(\d+)$/.exec(llave)?.[1];
 
 let D = null, desfase = 0, falla = 0, esc = 1;
@@ -86,7 +87,7 @@ function novedades(primera) {
 let foco = null, golpe = null;
 function pinta() {
   if (!D) return;
-  const { mapa: M, operacion: O, pulso: P } = D, cl = D.clientes.find((c) => c.id === D.cliente);
+  const { mapa: M, operacion: O, pulso: P, ataques: A } = D, cl = D.clientes.find((c) => c.id === D.cliente);
   $("#filtro").textContent = cl && !D.pantalla.cliente_fijo ? `Solo ${cl.nombre}` : cl ? cl.nombre : ""; $("#b-cli").hidden = D.pantalla.cliente_fijo; $("#b-vis").hidden = D.pantalla.visitas; $("#b-cri").hidden = !D.pantalla.alerta_critica;
   if (E.v === "mapa") {
     cuenta($("#g-fuera"), M.fuera); cuenta($("#g-total"), M.total); cuenta($("#g-paises"), M.paises.length); const cp = M.paises;
@@ -105,6 +106,25 @@ function pinta() {
     filas($("#feed"), O.ultimos, 96, (c) => c.id, (c) => el("div", "caso nuevo " + k(c.criticidad), '<span class="h"></span><div style="min-width:0"><b></b><small></small></div><span class="tag"></span>'),
       (f, c) => { f.className = "caso nuevo " + k(c.criticidad); $(".h", f).textContent = cuando(c.t); $("b", f).textContent = c.alerta; $("small", f).textContent = [c.cliente, c.paises.map((p) => p.pais).join(", ")].filter(Boolean).join(" · "); $(".tag", f).textContent = c.criticidad || "Sin dato"; }, 120);
     vacia($("#feed"), !O.ultimos.length, "Sin casos en los últimos 30 días");
+  } else if (E.v === "ataques") {
+    $("#a-n").textContent = `${num(A.con_datos)} de ${num(A.total)} casos traen estos datos, 30 días`; tejer();
+    const pt = $("#puertos"); while (pt.children.length > A.puertos.length) pt.lastChild.remove();
+    A.puertos.forEach((x, i) => {
+      let b = pt.children[i]; if (!b) { b = el("button", "puerto", '<b></b><small></small><span class="n"></span><span class="v"></span>'); b.onclick = () => marca(1, b.dataset.p); pt.append(b); }
+      const df = x.actual - x.anterior, v = $(".v", b); b.dataset.p = x.puerto; b.firstChild.textContent = x.puerto; $("small", b).textContent = x.servicio; cuenta($(".n", b), x.actual); v.textContent = df > 0 ? `▲ ${num(df)} más` : df < 0 ? `▼ ${num(-df)} menos` : "igual"; v.className = "v " + (df > 0 ? "sube" : df < 0 ? "baja" : "igual"); b.classList.toggle("sel", E.nodo === "1|" + x.puerto);
+    });
+    vacia(pt, !A.puertos.length, "Sin puertos en los casos de los últimos 30 días");
+    const mf = A.firmas[0]?.actual || 1;
+    filas($("#firmas"), A.firmas.slice(0, 5), 63, (x) => x.nombre, (x) => { const f = el("div", "firma", '<span class="t"></span><span class="tag"></span><span class="n"></span><i><b></b></i>'); $(".t", f).textContent = x.nombre; return f; },
+      (f, x) => { const g = $(".tag", f); g.className = "tag " + (x.accion || ""); g.textContent = x.accion ? ACCION[x.accion][0] : ""; cuenta($(".n", f), x.actual); $("i b", f).style.transform = `scaleX(${x.actual / mf})`; });
+    vacia($("#firmas"), !A.firmas.length, "Sin nombres de ataque en los últimos 30 días");
+    $("#t-ips").textContent = D.cliente ? "IP externas que se repiten" : "IP externas en varios clientes"; $("#ips-n").textContent = `${A.dias_ip} días`; $("#ips").hidden = !A.ips; $("#ips-vis").hidden = !!A.ips; cuenta($("#k-ips"), A.ips_total);
+    if (D.cliente) $("#ips-vis span").textContent = "IP externas se repiten en sus casos"; else $("#ips-vis span").textContent = "IP externas aparecen en los casos de dos o más clientes";
+    if (A.ips) {
+      filas($("#ips"), A.ips.slice(0, 5), 63, (x) => x.ip, (x) => { const f = el("div", "ipx", '<span class="ip"></span><span class="c"></span><small></small><small></small>'); $(".ip", f).textContent = x.ip; return f; },
+        (f, x) => { f.className = "ipx " + (x.accion || ""); const [a, b] = f.querySelectorAll("small"), nc = x.clientes.length; $(".c", f).textContent = nc > 1 ? `${nc} clientes` : `${num(x.casos)} casos`; a.textContent = [x.pais, x.clientes.join(", ")].filter(Boolean).join(" · "); b.textContent = (nc > 1 ? `${num(x.casos)} casos · ` : "") + `última ${x.ultimo.slice(8)}/${x.ultimo.slice(5, 7)}`; });
+    }
+    vacia($("#ips"), !!A.ips && !A.ips.length, "Ninguna en este periodo");
   } else {
     const max = Math.max(1, P.alertas[0]?.actual || 1), ver = E.tact < 0 ? P.alertas.slice(0, 7) : [...P.alertas].sort((a, b) => b.tacticas.includes(E.tact) - a.tacticas.includes(E.tact)).slice(0, 7);
     filas($("#tipos"), ver, 80, (x) => x.alerta, (x) => { const f = el("div", "tipo", '<span class="t"></span><span class="n"></span><span class="v"></span><i><b></b></i>'); $(".t", f).textContent = x.alerta; return f; },
@@ -232,13 +252,60 @@ function radar(t) {
 }
 dc.onclick = (e) => { if (!D) return; const N = D.pulso.tacticas.length, b = dc.getBoundingClientRect(), x = (e.clientX - b.left) / esc - CX, y = (e.clientY - b.top) / esc - CY, i = (Math.round((Math.atan2(y, x) + Math.PI / 2) / ((2 * Math.PI) / N)) + N) % N; E.tact = Math.hypot(x, y) < 26 || E.tact === i ? -1 : i; pinta(); };
 
+// ---------- flujo: origen → puerto → acción. El ancho es la cantidad de casos; el color, la acción
+const fc = $("#flujo"), FX = fc.getContext("2d"), FW = 1074, FH = 462, COLX = [262, 560, 846], BAR = 12;
+let tela = null;
+const nombreNodo = (c, x) => (c === 2 ? ACCION[x][0] : x);
+/** Ubica nodos y cintas. Cada nodo ocupa al menos el alto de su letrero, para que no se encimen. */
+function tejer() {
+  const F = D.ataques.flujo, firma = JSON.stringify(F); if (tela?.firma === firma) return;
+  const llaves = ["origen", "puerto", "accion"], tot = [new Map(), new Map(), new Map()], serv = {}, ultimo = (c, x) => (/^(Otros|Sin)/.test(nombreNodo(c, x)) ? 1 : 0);
+  for (const f of F) { llaves.forEach((q, c) => tot[c].set(f[q], (tot[c].get(f[q]) || 0) + f.total)); serv[f.puerto] = f.servicio; }
+  const orden = tot.map((m, c) => (c === 2 ? Object.keys(ACCION).filter((a) => m.has(a)) : [...m.keys()].sort((a, b) => ultimo(c, a) - ultimo(c, b) || m.get(b) - m.get(a)))), MIN = [50, 40, 78], SEP = 10;
+  const alto = (c, z) => orden[c].reduce((s, x) => s + Math.max(MIN[c], tot[c].get(x) * z) + SEP, -SEP);
+  let z = Infinity; orden.forEach((_, c) => { let a = 0, b = 50; for (let i = 0; i < 30; i++) { const m = (a + b) / 2; if (alto(c, m) > FH - 8) b = m; else a = m; } z = Math.min(z, a); });
+  const nodos = new Map(); orden.forEach((l, c) => { const h = l.map((x) => Math.max(MIN[c], tot[c].get(x) * z)), libre = (FH - 8 - h.reduce((a, b) => a + b, 0)) / Math.max(1, l.length); let y = 4 + libre / 2; l.forEach((x, i) => { const hb = Math.max(4, tot[c].get(x) * z); nodos.set(c + "|" + x, { c, x, n: tot[c].get(x), s: serv[x], y0: y, hs: h[i], y: y + (h[i] - hb) / 2, h: hb, sal: 0, ent: 0 }); y += h[i] + libre; }); });
+  const pos = (c, x) => orden[c].indexOf(x), cintas = F.map((f) => ({ f, w: f.total * z, o: nodos.get("0|" + f.origen), p: nodos.get("1|" + f.puerto), a: nodos.get("2|" + f.accion) }));
+  const reparte = (n, y, s, ...o) => [...cintas].sort((a, b) => o.reduce((r, q) => r || pos(q, a.f[llaves[q]]) - pos(q, b.f[llaves[q]]), 0)).forEach((k) => { k[y] = k[n].y + k[n][s]; k[n][s] += k.w; });
+  reparte("o", "y0", "sal", 1, 2); reparte("p", "y1", "ent", 0, 2); reparte("p", "y2", "sal", 2, 0); reparte("a", "y3", "ent", 1, 0);
+  const suma = F.reduce((s, f) => s + f.total, 0); tela = { firma, nodos, cintas, suma, puntos: Array.from({ length: Math.min(110, suma) }, () => punto(cintas, suma, true)) };
+  if (E.nodo && !nodos.has(E.nodo)) E.nodo = null;
+}
+function punto(cintas, suma, ya) { let r = Math.random() * suma, k = cintas[0]; for (const c of cintas) { r -= c.f.total; k = c; if (r <= 0) break; } return { k, u: ya ? Math.random() : 0, d: Math.random(), v: 0.75 + Math.random() * 0.5 }; }
+function marca(c, x) { const q = c + "|" + x; if (!tela?.nodos.has(q)) return; E.nodo = E.nodo === q ? null : q; E.t0 = performance.now(); pinta(); }
+fc.onclick = (e) => { if (!tela) return; const b = fc.getBoundingClientRect(), x = (e.clientX - b.left) / esc, y = (e.clientY - b.top) / esc, c = x < COLX[0] + 30 ? 0 : x < COLX[1] - 40 ? -1 : x < COLX[1] + 200 ? 1 : x > COLX[2] - 20 ? 2 : -1; const n = [...tela.nodos.values()].find((q) => q.c === c && y >= q.y0 - 4 && y <= q.y0 + q.hs + 4); if (n) marca(n.c, n.x); else { E.nodo = null; pinta(); } };
+function flujo(t, dt) {
+  const q = fc.width / FW; FX.setTransform(q, 0, 0, q, 0, 0); FX.clearRect(0, 0, FW, FH); if (!tela?.cintas.length) { FX.fillStyle = "#a3acc0"; FX.font = "25px Aspekta"; FX.textAlign = "center"; FX.fillText("Sin datos en los últimos 30 días", FW / 2, FH / 2); return; }
+  E.fl ??= t; const abre = 1 - (1 - acota((t - E.fl) / 1600, 0, 1)) ** 3, viva = (k) => !E.nodo || [k.o, k.p, k.a].some((n) => n.c + "|" + n.x === E.nodo);
+  const [X0, X1, X2] = COLX, tramo = (xa, ya, xb, yb, w) => { const m = (xa + xb) / 2; FX.moveTo(xa, ya); FX.bezierCurveTo(m, ya, m, yb, xb, yb); FX.lineTo(xb, yb + w); FX.bezierCurveTo(m, yb + w, m, ya + w, xa, ya + w); FX.closePath(); };
+  FX.save(); FX.beginPath(); FX.rect(0, 0, X0 + (X2 + 20 - X0) * abre, FH); FX.clip();
+  for (const k of tela.cintas) { FX.globalAlpha = viva(k) ? (E.nodo ? 0.5 : 0.27) : 0.05; FX.fillStyle = ACCION[k.f.accion][1]; FX.beginPath(); tramo(X0 + BAR, k.y0, X1, k.y1, k.w); tramo(X1 + BAR, k.y2, X2, k.y3, k.w); FX.fill(); }
+  // cada punto recorre su cinta de principio a fin
+  tela.puntos.forEach((p, i) => {
+    p.u += (dt / 5200) * p.v; if (p.u >= 1) p = tela.puntos[i] = punto(tela.cintas, tela.suma); if (!viva(p.k)) return;
+    const k = p.k, s = p.u < 0.5, u = s ? p.u * 2 : p.u * 2 - 1, xa = s ? X0 + BAR : X1 + BAR, xb = s ? X1 : X2, ya = s ? k.y0 : k.y2, yb = s ? k.y1 : k.y3, v = 1 - u, x = v ** 3 * xa + 1.5 * v * v * u * (xa + xb) + 1.5 * v * u * u * (xa + xb) + u ** 3 * xb, y = ya + (yb - ya) * (3 * u * u - 2 * u ** 3) + k.w * (0.15 + 0.7 * p.d), al = Math.min(1, p.u * 12, (1 - p.u) * 12);
+    FX.globalAlpha = 0.35 * al; FX.fillStyle = ACCION[k.f.accion][1]; FX.beginPath(); FX.arc(x, y, 9, 0, 7); FX.fill(); FX.globalAlpha = al; FX.fillStyle = "#fff"; FX.beginPath(); FX.arc(x, y, 3.4, 0, 7); FX.fill();
+  });
+  FX.restore(); FX.globalAlpha = 1; FX.textBaseline = "middle";
+  for (const n of tela.nodos.values()) {
+    const y = n.y + n.h / 2, sel = E.nodo === n.c + "|" + n.x, on = !E.nodo || tela.cintas.some((k) => viva(k) && (k.o === n || k.p === n || k.a === n)); FX.globalAlpha = (on ? 1 : 0.3) * acota((abre - n.c * 0.33) * 4, 0, 1);
+    FX.fillStyle = n.c === 2 ? ACCION[n.x][1] : sel ? "#ff5b7d" : "#e6ebf8"; FX.beginPath(); FX.roundRect(COLX[n.c], n.y, BAR, n.h, Math.min(5, n.h / 2)); FX.fill(); FX.shadowColor = "#05070f"; FX.shadowBlur = 9;
+    const letra = (tx, x, yy, f, col) => { FX.font = f; FX.fillStyle = col; FX.fillText(tx, x, yy); FX.fillText(tx, x, yy); };
+    if (n.c === 0) { FX.textAlign = "right"; letra(n.x, X0 - 16, y - 11, "500 22px Aspekta", "#eef1f8"); letra(num(n.n), X0 - 16, y + 14, "600 21px Sora", "#a3acc0"); }
+    else if (n.c === 1) { FX.textAlign = "left"; FX.font = "600 23px Sora"; const w = FX.measureText(n.x).width; letra(n.x, X1 + 22, y, "600 23px Sora", "#fff"); letra(n.s || "", X1 + 32 + w, y + 1, "400 18px Aspekta", "#c3cada"); }
+    else { FX.textAlign = "left"; letra(num(n.n), X2 + 26, y - 13, "600 36px Sora", ACCION[n.x][1]); letra(ACCION[n.x][0], X2 + 26, y + 18, "400 20px Aspekta", "#c3cada"); }
+    FX.shadowBlur = 0;
+  }
+  FX.globalAlpha = 1; FX.textBaseline = "alphabetic";
+}
+
 // ---------- navegación y controles
-function ajusta() { esc = Math.min(innerWidth / 1920, innerHeight / 1080); $("#stage").style.transform = `translate(-50%,-50%) scale(${esc})`; const q = acota(esc * devicePixelRatio, 0.6, 2); [[gc, 940, 940], [rc, 1074, 166], [dc, 900, 890]].forEach(([c, w, h]) => { c.width = w * q; c.height = h * q; }); }
+function ajusta() { esc = Math.min(innerWidth / 1920, innerHeight / 1080); $("#stage").style.transform = `translate(-50%,-50%) scale(${esc})`; const q = acota(esc * devicePixelRatio, 0.6, 2); [[gc, 940, 940], [rc, 1074, 166], [dc, 900, 890], [fc, FW, FH]].forEach(([c, w, h]) => { c.width = w * q; c.height = h * q; }); }
 function ir(v) {
   E.v = v; E.t0 = performance.now(); E.tact = -1; for (const s of document.querySelectorAll(".vista")) s.classList.toggle("on", s.id === "v-" + v);
   for (const b of $("#nav").children) { b.classList.toggle("on", b.dataset.v === v); b.lastChild.style.transform = ""; }
   const [a, b, c] = VISTAS[v][1], h = $("#titulo"), em = el("em"); h.replaceChildren(); em.textContent = c || a; if (c) h.append(b, em); else h.append(em, b);
-  E.hs = E.as = E.bs = null; anim.clear(); pinta(); if (v === "mapa") setTimeout(pasoMapa, 900);
+  E.hs = E.as = E.bs = E.fl = E.nodo = null; anim.clear(); pinta(); if (v === "mapa") setTimeout(pasoMapa, 900);
 }
 function mueve(n) { const l = [...$("#nav").children].map((b) => b.dataset.v); if (l.length) ir(l[(l.indexOf(E.v) + n + l.length) % l.length]); }
 function tecla(t) {
@@ -262,7 +329,7 @@ let ta = performance.now();
 function cuadro(t) {
   const dt = Math.min(100, t - ta); ta = t; pasoCuentas(t);
   if (D) {
-    if (E.v === "mapa") globo(t, dt); else if (E.v === "operacion") ritmo(t); else radar(t);
+    if (E.v === "mapa") globo(t, dt); else if (E.v === "operacion") ritmo(t); else if (E.v === "ataques") flujo(t, dt); else radar(t);
     if (enCritica()) E.t0 += dt; const una = $("#nav").children.length < 2, p = E.pausa || una ? 0 : (t - E.t0) / (D.pantalla.segundos * 1000), n = $("#nav .on"); if (n) n.lastChild.style.transform = `scaleX(${acota(p, 0, 1)})`; if (p >= 1) mueve(1);
   }
   requestAnimationFrame(cuadro);

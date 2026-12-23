@@ -19,7 +19,7 @@ const PESTANAS = SECCIONES.flatMap(([, l]) => l);
 const INTRO = {
   sistema: "Salud de la plataforma y de sus integraciones. Lo que tiene error o falta configurar aparece primero.",
   conexiones: "Registro de otros servicios (VirusTotal, AbuseIPDB…). Se guardan y se prueban; usarlos dentro de los casos requiere desarrollo.",
-  pantallas: "Vistas en movimiento para los televisores del SOC. Cada pantalla tiene su propio enlace de solo lectura, que se puede cambiar o deshabilitar. Muestran totales y los últimos casos: nunca analistas, IP ni el detalle del caso.",
+  pantallas: "Vistas en movimiento para los televisores del SOC. Cada pantalla tiene su propio enlace de solo lectura, que se puede cambiar o deshabilitar. Muestran totales y los últimos casos: nunca analistas, IP internas ni el detalle del caso.",
   claves: "Para que otro sistema (por ejemplo Power BI) consulte esta plataforma. Son de solo lectura, vencen y se pueden revocar. Entregan datos del caso, sin análisis ni registros.",
   general: "Parámetros de toda la plataforma. El SLA es el tiempo entre la alerta del SIEM y el reporte al cliente: cambia el cumplimiento en inicio, tablero, casos e informes en borrador; los finales no cambian.",
   correo_cliente: "Datos fijos del borrador de alerta. Los destinatarios de cada cliente se administran en Clientes → Correos. La plataforma no envía correos a clientes.",

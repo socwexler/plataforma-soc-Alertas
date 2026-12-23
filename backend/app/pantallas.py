@@ -1,12 +1,15 @@
-"""Datos de las pantallas del SOC (televisores): totales y últimos casos, sin análisis, IP, analistas ni evidencias.
+"""Datos de las pantallas del SOC (televisores): totales y últimos casos, sin análisis, analistas ni evidencias.
 
 Cuenta igual que el tablero: casos vigentes por `fecha_bitacora`, últimos 30 días contra los 30 anteriores.
 Modo visitas: aquí mismo se quitan los nombres de los clientes, el SLA, los tiempos y los títulos de las alertas por
 tratar. No basta con ocultarlos en la pantalla, porque quien tenga el enlace podría leer la respuesta.
+IP: solo las externas de origen que se repiten (vista «Ataques y puertos»); nunca las internas ni las de los equipos que
+reportan, y ninguna en modo visitas. En los títulos se tapan siempre.
 """
 import re
 from collections import Counter
 from datetime import datetime, timedelta, timezone
+from functools import lru_cache
 from zoneinfo import ZoneInfo
 
 from sqlalchemy import func, select
@@ -14,6 +17,7 @@ from sqlalchemy.orm import Session
 
 from .alertas import PENDIENTES
 from .config import settings
+from .evento import ips, leer, reactivar
 from .informes.mapa import ubicar
 from .informes.paises import es_colombia, pais_es
 from .models import CRITICIDADES, VIGENTE, Alerta, Caso, Cliente, Tactica
@@ -24,7 +28,14 @@ DIAS = 30
 ULTIMOS = 6             # casos de la lista «Últimos casos»
 RECIENTES = 40          # casos que el globo repasa cuando no hay nuevos
 MINUTOS_CRITICA = 10    # una alerta crítica interrumpe la pantalla solo si acaba de entrar
+DIAS_IP = 90            # ventana de las IP que se repiten: en 30 días casi no hay coincidencias entre clientes
 IP = re.compile(r"\b\d{1,3}(?:\.\d{1,3}){3}\b")
+SERVICIOS = {20: "FTP", 21: "FTP", 22: "SSH", 23: "Telnet", 25: "Correo SMTP", 53: "DNS", 67: "DHCP", 68: "DHCP", 69: "TFTP", 80: "Web HTTP", 88: "Kerberos",
+             110: "Correo POP3", 111: "RPC", 123: "Hora NTP", 135: "RPC", 137: "NetBIOS", 138: "NetBIOS", 139: "NetBIOS", 143: "Correo IMAP", 161: "SNMP", 162: "SNMP",
+             179: "BGP", 389: "LDAP", 443: "Web HTTPS", 445: "Archivos SMB", 465: "Correo SMTP", 500: "VPN IPsec", 514: "Syslog", 587: "Correo SMTP", 636: "LDAPS",
+             993: "Correo IMAP", 995: "Correo POP3", 1433: "SQL Server", 1521: "Oracle", 1723: "VPN PPTP", 1900: "UPnP / SSDP", 3128: "Proxy", 3268: "LDAP", 3306: "MySQL",
+             3389: "RDP", 3478: "STUN", 4500: "VPN IPsec", 5060: "Voz SIP", 5432: "PostgreSQL", 5900: "VNC", 5985: "WinRM", 5986: "WinRM", 6379: "Redis",
+             7680: "Win. Update", 8080: "Web alterno", 8443: "Web alterno", 9200: "Elastic", 10443: "VPN SSL", 17185: "VxWorks", 27017: "MongoDB"}
 # Como los escriben los analistas en «Geolocalización» y no están en los nombres del informe
 _ESCRITO = {
     "holanda": "Países Bajos", "piases bajos": "Países Bajos", "amsterdam": "Países Bajos", "amstendram": "Países Bajos",
@@ -37,12 +48,15 @@ _ESCRITO = {
 }
 
 
+SEPARA = r"\s*(?:[-–/,;.\n|()]|\by\b)\s*"
+
+
 def paises_de(texto: str | None) -> list[dict]:
     """Países distintos de Colombia que nombra la geolocalización del caso, ya ubicados (lo que no es un país se omite)."""
     if not texto:
         return []
     nombres: list[str] = []
-    for t in re.split(r"\s*(?:[-–/,;.\n|()]|\by\b)\s*", texto):
+    for t in re.split(SEPARA, texto):
         n = _ESCRITO.get(clave(t)) or pais_es(t)
         if n != "Desconocido" and not es_colombia(n) and n not in nombres:
             nombres.append(n)
@@ -53,7 +67,7 @@ def paises_de(texto: str | None) -> list[dict]:
 
 
 def _tapar_ip(t: str) -> str:
-    return IP.sub("IP", " ".join((t or "").split()))[:160]
+    return IP.sub("IP", reactivar(" ".join((t or "").split())))[:160]
 
 
 class _Nombres:
@@ -71,6 +85,87 @@ class _Nombres:
     def titulo(self, t: str) -> str:
         t = _tapar_ip(t)
         return self.patron.sub("cliente", t) if self.patron else t
+
+
+@lru_cache(maxsize=4000)
+def _primer_pais(geo: str | None) -> str | None:
+    for t in re.split(SEPARA, geo or ""):
+        n = _ESCRITO.get(clave(t)) or pais_es(t)
+        if n != "Desconocido":
+            return "Colombia" if es_colombia(n) else (paises_de(t) or [{"pais": n}])[0]["pais"]
+    return None
+
+
+def _origen(ev, geo: str | None) -> str | None:
+    """De dónde viene: «Red interna», el primer país que nombra la geolocalización o «Sin país». None: el caso no trae IP de origen."""
+    if not ev.origen:
+        return None
+    if not any(i.is_global for i in ev.origen):
+        return "Red interna"
+    return _primer_pais(geo) or "Sin país"
+
+
+def ataques(db: Session, f: list, nombres: _Nombres, hoy, cliente_id: int | None) -> dict:
+    """Vista «Ataques y puertos», con lo que el analista escribe en el análisis (ver evento.py). Un caso cuenta una vez por puerto o firma."""
+    ini, ini_ant, ini_ip = (hoy - timedelta(days=d - 1) for d in (DIAS, 2 * DIAS, DIAS_IP))
+    propias = {i for t in db.scalars(select(Caso.reporting_ip).distinct().where(VIGENTE, Caso.reporting_ip.is_not(None))) for i in ips(t)}
+    total = con_datos = 0
+    flujo, puertos, firmas = Counter(), {}, {}
+    por_ip: dict = {}
+    for cli, dia, geo, analisis in db.execute(select(Caso.cliente_id, Caso.fecha_bitacora, Caso.geolocalizacion, Caso.analisis)
+                                              .where(*f, Caso.fecha_bitacora.between(ini_ip, hoy))):
+        ev = leer(analisis)
+        actual = dia >= ini
+        if actual:
+            total += 1
+            o = _origen(ev, geo)
+            if o and (ev.puertos or ev.accion):
+                con_datos += 1
+                flujo[(o, ev.puertos[0] if ev.puertos else None, ev.accion)] += 1
+        if dia >= ini_ant:
+            for p in ev.puertos:
+                puertos.setdefault(p, [0, 0])[0 if actual else 1] += 1
+            if ev.firma:
+                x = firmas.setdefault(clave(ev.firma), {"nombre": ev.firma, "actual": 0, "anterior": 0, "acciones": Counter()})
+                x["actual" if actual else "anterior"] += 1
+                if actual and ev.accion:
+                    x["acciones"][ev.accion] += 1
+        for i in ev.origen:
+            if i.is_global and i not in propias:
+                x = por_ip.setdefault(i, {"casos": 0, "clientes": set(), "paises": Counter(), "acciones": set(), "ultimo": dia})
+                x["casos"] += 1
+                x["clientes"].add(cli)
+                x["ultimo"] = max(x["ultimo"], dia)
+                x["acciones"].add(ev.accion)
+                x["paises"].update([p for p in [_origen(ev, geo)] if p != "Sin país"])
+    # Con un solo cliente no hay cruce entre clientes: se listan las que más se repiten en él
+    rep = sorted(((i, x) for i, x in por_ip.items() if (x["casos"] > 1 if cliente_id else len(x["clientes"]) > 1)),
+                 key=lambda y: (-len(y[1]["clientes"]), -y[1]["casos"], -y[1]["ultimo"].toordinal(), int(y[0])))
+    # El dibujo lleva los orígenes y puertos principales; el resto se junta para que la suma siga siendo el total
+    def principales(k: int, n: int) -> set:
+        c = Counter()
+        for x, v in flujo.items():
+            c[x[k]] += v
+        return {x for x, _ in sorted(c.items(), key=lambda y: (-y[1], str(y[0])))[:n]}
+    po, pp = principales(0, 6), principales(1, 7)
+    corto = Counter()
+    for (o, p, a), n in flujo.items():
+        corto[(o if o in po else "Otros países", (str(p) if p else "Sin puerto") if p in pp else "Otros puertos", a or "sin_dato")] += n
+    top_p = sorted(((p, x) for p, x in puertos.items() if x[0]), key=lambda y: (-y[1][0], y[0]))[:7]
+    top_f = sorted((x for x in firmas.values() if x["actual"]), key=lambda x: (-x["actual"], x["nombre"]))[:7]
+    return {
+        "total": total, "con_datos": con_datos, "dias_ip": DIAS_IP,
+        "flujo": [{"origen": o, "puerto": p, "servicio": SERVICIOS.get(int(p), "") if p.isdigit() else "", "accion": a, "total": n}
+                  for (o, p, a), n in sorted(corto.items(), key=lambda y: (-y[1], y[0]))],
+        "puertos": [{"puerto": p, "servicio": SERVICIOS.get(p, ""), "actual": x[0], "anterior": x[1]} for p, x in top_p],
+        "firmas": [{"nombre": nombres.titulo(x["nombre"]), "actual": x["actual"], "anterior": x["anterior"],
+                    "accion": x["acciones"].most_common(1)[0][0] if x["acciones"] else None} for x in top_f],
+        "ips_total": len(rep),
+        "ips": None if nombres.visitas else [{
+            "ip": str(i), "pais": x["paises"].most_common(1)[0][0] if x["paises"] else None, "casos": x["casos"], "ultimo": x["ultimo"],
+            "clientes": sorted(nombres.cliente(c) for c in x["clientes"]),
+            "accion": next((a for a in ("permitido", "detectado", "bloqueado") if a in x["acciones"]), None)} for i, x in rep[:6]],
+    }
 
 
 def datos(db: Session, visitas: bool, cliente_id: int | None = None) -> dict:
@@ -154,5 +249,6 @@ def datos(db: Session, visitas: bool, cliente_id: int | None = None) -> dict:
             "tacticas": [{"nombre": nombre_t[t], "actual": x[0], "anterior": x[1]} for t, x in tac.items()],
             "alertas": [{"alerta": nombres.titulo(a), "actual": n, "anterior": antes.get(a, 0), "tacticas": sorted(orden[t] for t in ts if t)} for a, n, ts in top],
         },
+        "ataques": ataques(db, f, nombres, hoy, cliente_id),
         "criticas": criticas,
     }

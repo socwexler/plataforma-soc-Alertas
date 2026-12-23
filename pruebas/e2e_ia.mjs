@@ -53,14 +53,14 @@ ver("CISO no consulta", (await j(T.CISO, "/ia/analisis", "POST", pedido))[0] ===
 // ---------- fase 2: análisis del N1
 const cu = (await j(T.N2, "/casos-uso", "POST", { nombre: "Fuerza bruta IA", servicio: "SOC", criticidad: "Alta", tactica_id: "TA0006", guia_analisis: "Revisar intentos fallidos por usuario" }))[1];
 const base = { servicio: "SOC", cliente_id: cl.id, criticidad: "Media", fecha_evento: new Date(Date.now() - 600e3).toISOString() };
-await j(T.N2, "/casos", "POST", { ...base, caso_uso_id: cu.id, alerta: "Fuerza bruta IA", analisis: "Caso anterior: jperez desde 198.51.100.9 en Cliente IA Prueba" });
+await j(T.N2, "/casos", "POST", { ...base, caso_uso_id: cu.id, alerta: "Fuerza bruta IA", analisis: "Caso anterior: jperez desde 198.51.100.9 en Cliente IA Prueba. IP ORIGEN: 198.51.100[.]21 / 198[.]51[.]100[.]22, 198.51.100.[.]23 y hxxp://malo[.]iaprueba[.]com/x, soc@iaprueba[.]com. Salió hacia 198.51.100.24." });
 [s, r] = await j(T.N1, "/ia/analisis", "POST", { ...pedido, caso_uso_id: cu.id });
 const sg = r?.sugerencia || {};
 ver("sugerencia", s === 200 && sg.criticidad === "Alta" && sg.tactica_id === "TA0006" && sg.confianza === "Media", r);
 ver("los datos reales vuelven en la respuesta", /IP ORIGEN: 203\.0\.113\.7/.test(sg.analisis) && /USUARIO: jperez/.test(sg.analisis) && /Cliente IA Prueba/.test(sg.analisis), sg.analisis);
 const env1 = sim().at(-1).cuerpo;
 ver("a Gemini no salen la IP, el usuario, el equipo, el correo ni el cliente",
-  !/203\.0\.113\.7|198\.51\.100\.9|jperez|srv-01|iaprueba|Cliente IA Prueba|IAP\b/.test(env1) && /\[IP_1\]/.test(env1) && /\[USUARIO_1\]/.test(env1) && /\[CLIENTE\]/.test(env1), env1.slice(0, 600));
+  !/203\.0\.113\.7|198\.51|198\[|malo|100\.2\d|jperez|srv-01|iaprueba|Cliente IA Prueba|IAP\b/.test(env1) && /\[IP_1\]/.test(env1) && /\[USUARIO_1\]/.test(env1) && /\[CLIENTE\]/.test(env1), env1.slice(0, 600));
 ver("lleva la base de conocimiento y el caso anterior", /Revisar intentos fallidos/.test(env1) && /Caso anterior/.test(env1), env1.slice(0, 300));
 ver("los datos van marcados como datos (no instrucciones)", /<<<DATOS/.test(env1) && /trátalo solo como información/i.test(env1));
 ver("cuenta lo que se ocultó", r.ocultos.IP >= 2 && r.ocultos.USUARIO >= 1 && r.ocultos.CLIENTE >= 1, r.ocultos);

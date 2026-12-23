@@ -25,7 +25,7 @@ ADMIN = requiere("config.admin")
 
 class PantallaIn(BaseModel):
     nombre: str = Field(min_length=2, max_length=80)
-    vistas: list[Literal["mapa", "operacion", "pulso"]] = Field(min_length=1, max_length=len(VISTAS_PANTALLA))
+    vistas: list[Literal["mapa", "operacion", "pulso", "ataques"]] = Field(min_length=1, max_length=len(VISTAS_PANTALLA))
     segundos: int = Field(default=25, ge=10, le=600)
     visitas: bool = False
     alerta_critica: bool = True

@@ -3,7 +3,7 @@ import { api } from "../api";
 import { copiarTexto, fechaHora } from "../util";
 import { Campo, Confirmar, Modal, MsgError } from "./Ui";
 
-const VISTAS = { mapa: ["Mapa de amenazas", "globo con el país de cada caso"], operacion: ["Operación en vivo", "alertas por tratar, SLA y últimos casos"], pulso: ["Pulso de amenazas", "tácticas MITRE y alertas más repetidas"] };
+const VISTAS = { mapa: ["Mapa de amenazas", "globo con el país de cada caso"], operacion: ["Operación en vivo", "alertas por tratar, SLA y últimos casos"], pulso: ["Pulso de amenazas", "tácticas MITRE y alertas más repetidas"], ataques: ["Ataques y puertos", "origen, puerto y acción del firewall; firmas e IP externas que se repiten"] };
 const NUEVA = { nombre: "", vistas: Object.keys(VISTAS), segundos: 25, visitas: false, alerta_critica: true, cliente_id: "", activa: true };
 const enlaceDe = (e) => `${window.location.origin}/pantalla#${e}`;
 const enUso = (p) => p.activa && p.ultimo_uso && Date.now() - new Date(p.ultimo_uso) < 3 * 60e3;

@@ -45,11 +45,19 @@
         <div class="panel dato" style="right: 0; bottom: 0; width: 413px; height: 174px; --d: 3"><h2>Táctica que más bajó</h2><div class="g" id="d-baja"></div><div class="v baja" id="d-baja-v"></div></div>
       </section>
 
+      <section class="vista" id="v-ataques">
+        <div class="panel" style="left: 0; top: 0; width: 1130px; height: 560px"><h2>De dónde viene, a qué puerto y qué pasó <small id="a-n"></small></h2><canvas id="flujo" style="left: 28px; top: 78px; width: 1074px; height: 462px" aria-label="Flujo de los casos por origen, puerto y acción del firewall"></canvas></div>
+        <div class="panel" style="left: 0; top: 584px; width: 1130px; bottom: 0; --d: 2"><h2>Puertos más vistos <small>30 días, frente a los 30 anteriores</small></h2><div id="puertos"></div></div>
+        <div class="panel" style="right: 0; top: 0; width: 654px; height: 412px; --d: 1"><h2>Ataques más repetidos <small>30 días</small></h2><div class="filas" id="firmas" style="margin-top: 16px"></div></div>
+        <div class="panel" style="right: 0; top: 436px; width: 654px; bottom: 0; --d: 3"><h2><span id="t-ips"></span> <small id="ips-n"></small></h2><div class="filas" id="ips" style="margin-top: 16px"></div>
+          <div id="ips-vis" hidden><div class="n" id="k-ips">0</div><span>IP externas aparecen en los casos de dos o más clientes</span></div></div>
+      </section>
+
       <footer>
         <nav id="nav" style="display: flex; gap: 12px"></nav>
         <div id="ctl">
           <button data-k=" " id="b-pausa" aria-pressed="false">Pausa</button><button data-k="c" id="b-cli">Cliente</button>
-          <button data-k="v" id="b-vis" aria-pressed="false">Visitas</button><button data-k="a" id="b-cri">Probar alerta crítica</button>
+          <button data-k="v" id="b-vis" aria-pressed="false">Visitas</button><button data-k="a" id="b-cri">Probar alerta</button>
           <button data-k="s" id="b-son" aria-pressed="false">Sonido</button><button data-k="f">Pantalla completa</button>
         </div>
         <div class="esp"><span id="filtro"></span></div>

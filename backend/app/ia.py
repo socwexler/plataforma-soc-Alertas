@@ -24,6 +24,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from .config import settings
+from .evento import reactivar
 from .models import Cliente, IaUso, Usuario
 
 CRITICIDADES = ["Crítica", "Alta", "Media", "Baja"]
@@ -47,7 +48,8 @@ def disponible(cliente: Cliente) -> None:
 
 
 # ------------------------------------------------------------------ anonimizado
-_IPV4 = r"(?<![\d.])(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)(?:/\d{1,2})?(?![\d.])"
+# También al final de una frase («… desde 10.0.0.1.») y partida en dos líneas, como quedan algunos registros pegados
+_IPV4 = r"(?<![\d.])(?:(?:25[0-5]|2[0-4]\d|[01]?\d?\d)\r?\n?\.\r?\n?){3}(?:25[0-5]|2[0-4]\d|[01]?\d?\d)(?:/\d{1,2})?(?!\d|\.\d)"
 _PATRONES = [
     ("CORREO", re.compile(r"(?<![\w.+-])[\w.+-]+@[\w-]+(?:\.[\w-]+)+")),
     ("URL", re.compile(r"\b(?:https?|ftp)://[^\s<>\"'\]\)]+", re.IGNORECASE)),
@@ -62,6 +64,7 @@ _PATRONES = [
     ("IP", re.compile(r"(?<![\w:.])(?:[0-9a-fA-F]{0,4}:){2,7}[0-9a-fA-F]{0,4}(?![\w:])")),   # IPv6: se valida abajo
     ("DOMINIO", re.compile(r"\b(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,24}\b")),
 ]
+_DESACTIVADO = re.compile(r"\bh[x*]{2}ps?[\[:][^\s<>\"',;|]{3,300}|[\w.\-@:/+]{1,120}(?:\s?[\[({]\s?(?:\.|dot|punto|@|at|arroba|:|://)\s?[\])}]\s?[\w.\-@:/+]{1,120})+|(?:\d{1,3}[\\.\[\](){}]{1,6}){3}\d{1,3}", re.IGNORECASE)
 _TOKEN = re.compile(r"\[(CLIENTE)\]|\[?\b(IP|CORREO|URL|USUARIO|EQUIPO|MAC|DOMINIO)_(\d{1,4})\b\]?")
 
 
@@ -81,6 +84,7 @@ class Anonimizador:
         self.marcas: dict[str, str] = {}       # valor (minúsculas) -> marca
         self.valores: dict[str, str] = {"[CLIENTE]": cliente.nombre}
         self.cuenta: dict[str, int] = {}
+        self.escrito: dict[str, str] = {}      # valor reactivado -> como lo escribió el analista (203.0.113[.]8), para devolverlo igual
         nombres = [cliente.nombre, cliente.codigo, cliente.sharepoint_carpeta, cliente.zabbix_grupo]
         nombres = sorted({x.strip() for x in nombres if x and len(x.strip()) >= 3}, key=len, reverse=True)
         self._cliente = re.compile("|".join(rf"(?<!\w){re.escape(x)}(?!\w)" for x in nombres), re.IGNORECASE) if nombres else None
@@ -90,13 +94,18 @@ class Anonimizador:
         if k not in self.marcas:
             n = sum(1 for m in self.marcas.values() if m.startswith(f"[{tipo}_")) + 1
             self.marcas[k] = f"[{tipo}_{n}]"
-            self.valores[self.marcas[k]] = valor
+            self.valores[self.marcas[k]] = self.escrito.get(k, valor)
             self.cuenta[tipo] = self.cuenta.get(tipo, 0) + 1
         return self.marcas[k]
 
     def texto(self, t: str | None) -> str | None:
         if not t:
             return t
+        # Primero se reactivan las IP, dominios y correos escritos con corchetes: así ninguno pasa sin ocultar
+        for x in _DESACTIVADO.findall(t):
+            x = x.rstrip(").,")
+            self.escrito.setdefault(reactivar(x).lower(), x)
+        t = reactivar(t)
         for tipo, rx in _PATRONES:
             def cambiar(m, tipo=tipo):
                 antes, v = (m.group(1), m.group(2)) if m.re.groups == 2 else ("", m.group(0))
@@ -121,7 +130,7 @@ class Anonimizador:
 
     def _conocidos(self, t: str) -> str:
         """Un usuario o equipo que se reconoció por su etiqueta en un texto se oculta también donde aparece sin ella."""
-        vals = {v: m for m, v in self.valores.items() if m.startswith(("[USUARIO_", "[EQUIPO_"))}
+        vals = {v: m for v, m in self.marcas.items() if m.startswith(("[USUARIO_", "[EQUIPO_"))}
         for v, m in list(vals.items()):
             if "\\" in v:
                 vals.setdefault(v.rsplit("\\", 1)[1], m)     # DOMINIO\usuario: también el usuario solo
