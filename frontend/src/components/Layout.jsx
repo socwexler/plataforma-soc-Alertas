@@ -5,6 +5,7 @@ import { useAuth } from "../auth";
 import { useTema } from "../tema";
 import { ROLES } from "../util";
 import Isotipo from "./Isotipo";
+import Novedades from "./Novedades";
 
 // Iconos de línea del menú (24×24)
 const I = {
@@ -36,7 +37,7 @@ export default function Layout() {
   const { usuario, salir, puede } = useAuth();
   const [tema, alternarTema] = useTema();
   const { pathname, search } = useLocation();
-  const [pend, setPend] = useState({ por_revisar: 0, mis_observados: 0, mi_calidad: 0, alertas: 0, escalamientos: 0 });
+  const [pend, setPend] = useState({ por_revisar: 0, mis_observados: 0, mi_calidad: 0, alertas: 0, escalamientos: 0, novedades: [] });
   const mios = `analista_id=${usuario.id}`;
   const en = (ruta, consulta) => pathname === ruta && search.replace(/^\?/, "") === consulta;
   const oscuro = tema === "oscuro";
@@ -69,7 +70,7 @@ export default function Layout() {
               {pend.por_revisar > 0 && <span className="cuenta">{pend.por_revisar}</span>}</NavLink>
           )}
           {puede("casos.crear") && <NavLink to="/escalamientos"><Icono n="escalar" />Escalamientos N2
-            {pend.escalamientos > 0 && <span className="cuenta" title={puede("casos.revisar") ? "Sin tomar" : "Devueltos: falta información"}>{pend.escalamientos}</span>}</NavLink>}
+            {pend.escalamientos > 0 && <span className="cuenta" title={puede("casos.revisar") ? "Sin tomar" : "Suyos devueltos o con algo del N2 sin leer"}>{pend.escalamientos}</span>}</NavLink>}
           {puede("casos.crear") && <NavLink to="/calidad"><Icono n="calidad" />{puede("calidad.ver") ? "Gestión de calidad" : "Mi calidad"}
             {pend.mi_calidad > 0 && <span className="cuenta" title="Comentarios de calidad sin ver">{pend.mi_calidad}</span>}</NavLink>}
           {puede("kb.ver") && <NavLink to="/conocimiento"><Icono n="kb" />Base de conocimiento</NavLink>}
@@ -90,6 +91,7 @@ export default function Layout() {
         </div>
       </aside>
       <main className="principal"><Outlet /></main>
+      {puede("casos.crear") && <Novedades lista={pend.novedades || []} oculto={pathname === "/escalamientos"} />}
     </div>
   );
 }

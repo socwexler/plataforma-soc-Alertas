@@ -5,7 +5,7 @@ from typing import Literal
 from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Response, UploadFile
-from sqlalchemy import func, or_, select
+from sqlalchemy import func, or_, select, update
 from sqlalchemy.orm import Session
 
 from .. import adjuntos, avisos, correo, escalamientos as esc
@@ -21,10 +21,11 @@ VISTAS = {"abiertos": esc.ABIERTOS, "devueltos": ("DEVUELTO",), "resueltos": ("R
 ANALISTA, REVISOR = requiere("casos.crear"), requiere("casos.revisar")
 
 
-def _salida(e: Escalamiento, modelo=EscalamientoOut):
+def _salida(e: Escalamiento, modelo=EscalamientoOut, yo: Usuario | None = None):
     ahora, inicio = datetime.now(timezone.utc), e.reabierto_en or e.creado_en
     m = lambda a, b: max(int((b - a).total_seconds() // 60), 0)  # noqa: E731
     return modelo.model_validate(e).model_copy(update={
+        "novedad": e.novedad if yo and yo.id == e.creador_id else None,    # solo le interesa a quien lo escaló
         "minutos_tomar": m(inicio, e.tomado_en or e.resuelto_en or ahora), "minutos_total": m(inicio, e.resuelto_en or ahora)})
 
 
@@ -51,7 +52,7 @@ def _cerrar(db: Session, e: Escalamiento):
 
 
 @router.get("")
-def listar(vista: Literal["abiertos", "devueltos", "sin_enlazar", "resueltos", "todos"] = "abiertos", cliente_id: int | None = None,
+def listar(vista: Literal["abiertos", "devueltos", "sin_enlazar", "resueltos", "todos", "sin_leer"] = "abiertos", cliente_id: int | None = None,
            caso_id: int | None = None, mios: bool = False, q: str | None = None, pagina: int = 1, tamano: int = 50,
            db: Session = Depends(get_db), yo: Usuario = Depends(ANALISTA)):
     f = []
@@ -59,6 +60,9 @@ def listar(vista: Literal["abiertos", "devueltos", "sin_enlazar", "resueltos", "
         f.append(Escalamiento.estado.in_(VISTAS[vista]))
     elif vista == "sin_enlazar":
         f += [Escalamiento.caso_id.is_(None), Escalamiento.estado != "RESUELTO"]
+    sin_leer = (Escalamiento.creador_id == yo.id) & Escalamiento.novedad.is_not(None)
+    if vista == "sin_leer":
+        f.append(sin_leer)
     if caso_id:
         f.append(Escalamiento.caso_id == caso_id)
     if cliente_id:
@@ -72,7 +76,7 @@ def listar(vista: Literal["abiertos", "devueltos", "sin_enlazar", "resueltos", "
     base = select(Escalamiento).outerjoin(Caso, Caso.id == Escalamiento.caso_id).where(*f)
     total = db.scalar(select(func.count()).select_from(base.with_only_columns(Escalamiento.id).subquery()))
     urgencia = [Escalamiento.prioridad == p for p in PRIORIDAD]
-    orden = ([x.desc() for x in urgencia] + [Escalamiento.creado_en.asc()]) if vista != "resueltos" and vista != "todos" else [Escalamiento.creado_en.desc()]
+    orden = ([x.desc() for x in urgencia] + [Escalamiento.creado_en.asc()]) if vista not in ("resueltos", "todos", "sin_leer") else [Escalamiento.creado_en.desc()]
     filas = db.scalars(base.order_by(*orden, Escalamiento.id).offset((max(pagina, 1) - 1) * tamano).limit(min(max(tamano, 1), 200))).unique().all()
     cuenta = dict(db.execute(select(Escalamiento.estado, func.count()).group_by(Escalamiento.estado)).all())
     desde = datetime.now(timezone.utc) - timedelta(days=30)
@@ -81,9 +85,10 @@ def listar(vista: Literal["abiertos", "devueltos", "sin_enlazar", "resueltos", "
     tomar, resolver = (db.scalar(select(minutos(c)).where(c.is_not(None), inicio >= desde))
                        for c in (Escalamiento.tomado_en, Escalamiento.resuelto_en))
     return {
-        "total": total, "items": [_salida(e) for e in filas],
+        "total": total, "items": [_salida(e, yo=yo) for e in filas],
         "resumen": {"pendientes": cuenta.get("PENDIENTE", 0), "en_atencion": cuenta.get("EN_ATENCION", 0), "devueltos": cuenta.get("DEVUELTO", 0),
                     "sin_enlazar": db.scalar(select(func.count()).select_from(Escalamiento).where(Escalamiento.caso_id.is_(None), Escalamiento.estado != "RESUELTO")),
+                    "sin_leer": db.scalar(select(func.count()).select_from(Escalamiento).where(sin_leer)),
                     "promedio_tomar": round(tomar) if tomar is not None else None, "promedio_resolver": round(resolver) if resolver is not None else None},
         "integracion": esc.estado(),
     }
@@ -121,8 +126,15 @@ def crear(datos: EscalamientoIn, db: Session = Depends(get_db), yo: Usuario = De
 
 
 @router.get("/{eid}", response_model=EscalamientoDetalle)
-def obtener(eid: int, db: Session = Depends(get_db), _=Depends(ANALISTA)):
-    return _salida(_uno(db, eid), EscalamientoDetalle)
+def obtener(eid: int, db: Session = Depends(get_db), yo: Usuario = Depends(ANALISTA)):
+    """Si lo abre quien lo escaló, la novedad del N2 queda leída (la respuesta todavía la trae, para saber cuál era)."""
+    e = _uno(db, eid)
+    r = _salida(e, EscalamientoDetalle, yo)
+    if r.novedad:    # solo la que se está mostrando: si llega otra en este instante, sigue sin leer
+        db.execute(update(Escalamiento).where(Escalamiento.id == eid, Escalamiento.novedad_en == e.novedad_en)
+                   .values(novedad=None, novedad_en=None).execution_options(synchronize_session=False))
+        db.commit()
+    return r
 
 
 def _tomar(e: Escalamiento, yo: Usuario):

@@ -39,15 +39,19 @@ export function Paginador({ total, pagina, tamano, onCambio }) {
   );
 }
 
-export function Modal({ titulo, onCerrar, children, pie }) {
+/** ¿Es la ventana de encima? Con dos abiertas, el teclado y el pegado son solo de la última. */
+export const esLaDeEncima = (fondo) => { const l = document.querySelectorAll(".modal-fondo"); return !fondo || l[l.length - 1] === fondo; };
+
+export function Modal({ titulo, onCerrar, children, pie, marco }) {
+  const propio = useRef(null), fondo = marco || propio;
   useEffect(() => {
-    const esc = (e) => e.key === "Escape" && onCerrar();
+    const esc = (e) => e.key === "Escape" && esLaDeEncima(fondo.current) && onCerrar();
     window.addEventListener("keydown", esc);
     return () => window.removeEventListener("keydown", esc);
-  }, [onCerrar]);
+  }, [onCerrar, fondo]);
   // en <body>: dentro de .principal (backdrop-filter) «fixed» no sería respecto a la pantalla
   return createPortal(
-    <div className="modal-fondo" onMouseDown={(e) => e.target === e.currentTarget && onCerrar()}>
+    <div className="modal-fondo" ref={fondo} onMouseDown={(e) => e.target === e.currentTarget && onCerrar()}>
       <div className="modal" role="dialog" aria-label={titulo}>
         <h2>{titulo}</h2>
         {children}

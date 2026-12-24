@@ -395,6 +395,7 @@ class Escalamiento(Base):
         CheckConstraint(_in("estado", ESTADOS_ESCAL), name="ck_escal_estado"),
         CheckConstraint(_in("prioridad", CRITICIDADES), name="ck_escal_prioridad"),
         CheckConstraint("origen IN ('app', 'glpi')", name="ck_escal_origen"),
+        CheckConstraint("novedad IN ('resuelto', 'devuelto', 'comentario')", name="ck_escal_novedad"),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -420,6 +421,9 @@ class Escalamiento(Base):
     respuesta_por: Mapped[str | None] = mapped_column(String(120))
     reabierto_en: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))   # los tiempos cuentan desde aquí
     reaperturas: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    # Lo último que hizo el N2 y quien lo escaló no ha leído (vacío: nada). Se borra cuando esa persona lo abre
+    novedad: Mapped[str | None] = mapped_column(String(12))
+    novedad_en: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     glpi_ticket_id: Mapped[int | None] = mapped_column(Integer, unique=True)
     glpi_entidad_id: Mapped[int | None] = mapped_column(Integer)
     # Última lectura del ticket: de GLPI solo se aplica lo que cambió desde ella

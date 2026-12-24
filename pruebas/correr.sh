@@ -52,6 +52,7 @@ MSYS_NO_PATHCONV=1 prueba e2e_alertas            # bandeja de alertas de GLPI: d
 MSYS_NO_PATHCONV=1 prueba e2e_glpi_evidencias "$(w "$P")"   # evidencias con descripción y estado del ticket: después de e2e_alertas
 MSYS_NO_PATHCONV=1 prueba e2e_escalamientos      # escalamientos de N1 a N2 e ida y vuelta con GLPI: después de e2e_alertas
 MSYS_NO_PATHCONV=1 prueba e2e_escal_respuesta    # archivos, reapertura y respuesta al cliente del escalamiento
+MSYS_NO_PATHCONV=1 prueba e2e_escal_novedades    # avisos a quien escaló: lo que hizo el N2 y no ha leído
 MSYS_NO_PATHCONV=1 prueba e2e_sharepoint "$(w "$D/plataforma-soc/datos/sharepoint")" "$(w "$R")"   # anexos desde SharePoint (carpeta y Graph)
 MSYS_NO_PATHCONV=1 prueba e2e_sp_envio "$(w "$D/plataforma-soc/datos/sharepoint")"   # envío de los anexos a SharePoint: después de e2e_sharepoint
 MSYS_NO_PATHCONV=1 prueba e2e_bitacora "$(w "$D/plataforma-soc/datos/sharepoint")"   # bitácora Excel de respaldo: formato, importación y envío

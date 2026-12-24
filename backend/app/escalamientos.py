@@ -22,6 +22,7 @@ from .config import settings
 from .db import SessionLocal
 from .glpi import ESTADOS_GLPI, RESUELTOS, ClienteGLPI, ErrorGLPI
 from .models import Alerta, Caso, Consecutivo, Escalamiento, EscalamientoNota, Seguimiento, Usuario
+from .security import tiene
 
 log = logging.getLogger("uvicorn.error")
 
@@ -30,6 +31,7 @@ ETIQUETA = {"PENDIENTE": "Pendiente", "EN_ATENCION": "En atención", "DEVUELTO":
 DIAS = 90                  # antigüedad máxima de los tickets que se traen
 MAX_POR_VEZ = 100
 EN_ESPERA = 4
+NOVEDAD = {"conclusion": "resuelto", "devuelto": "devuelto", "comentario": "comentario", "glpi": "comentario"}    # nota → aviso a quien lo escaló
 _ESC = re.compile(r"ESC-\d{4,}")
 _WX = re.compile(r"(?<![A-Za-z0-9])WX\s*-?\s*(NOC)?\s*-?\s*(\d{1,7})(?!\d)", re.I)
 
@@ -66,6 +68,12 @@ def siguiente_numero(db: Session) -> str:
     return f"ESC-{c.ultimo:04d}"
 
 
+def _novedad(e: Escalamiento, que: str | None):
+    if que == "comentario" and e.novedad and e.estado in ("DEVUELTO", "RESUELTO"):
+        return    # pesa más saber que lo devolvieron o lo resolvieron
+    e.novedad, e.novedad_en = que, datetime.now(timezone.utc) if que else None
+
+
 def nota(db: Session, e: Escalamiento, autor: Usuario | str, tipo: str, texto: str, publicar: bool = False,
          seguimiento_id: int | None = None, cuando: datetime | None = None):
     propio = isinstance(autor, Usuario)
@@ -73,6 +81,11 @@ def nota(db: Session, e: Escalamiento, autor: Usuario | str, tipo: str, texto: s
                          tipo=tipo, texto=texto, por_publicar=publicar and integrado(), glpi_seguimiento_id=seguimiento_id,
                          creado_en=cuando or datetime.now(timezone.utc))
     e.notas.append(n)
+    if e.creador_id:
+        if (propio and autor.id == e.creador_id) or tipo in ("respuesta", "reabierto"):
+            _novedad(e, None)    # quien lo escaló lo tiene abierto, u otro analista ya lo atendió por él
+        elif tipo in NOVEDAD and (not propio or tiene(autor, "casos.revisar")):
+            _novedad(e, NOVEDAD[tipo])
     return n
 
 
@@ -256,6 +269,8 @@ def marcar_reapertura(db: Session, e: Escalamiento):
 
 
 def _reabrir(db: Session, e: Escalamiento):
+    if e.novedad != "comentario":
+        _novedad(e, None)    # ya no está resuelto ni devuelto
     if e.estado == "RESUELTO":
         marcar_reapertura(db, e)
         e.tomado_en = e.reabierto_en if e.atiende_nombre else None
@@ -304,6 +319,7 @@ def _leer(g: ClienteGLPI, db: Session, e: Escalamiento, q: _Quien):
         elif est == EN_ESPERA:
             if antes != EN_ESPERA and e.estado != "DEVUELTO":
                 e.estado = "DEVUELTO"
+                _novedad(e, "devuelto" if e.creador_id else None)
                 avisos.escalamiento_cambio(db, e, "devuelto")
         else:
             if (e.estado == "RESUELTO" and antes in RESUELTOS) or (e.estado == "DEVUELTO" and antes == EN_ESPERA):

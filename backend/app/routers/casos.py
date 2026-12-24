@@ -143,10 +143,16 @@ def pendientes(db: Session = Depends(get_db), yo: Usuario = Depends(usuario_actu
                                        Evaluacion.vista_en.is_(None))),
         "alertas": db.scalar(select(func.count()).select_from(Alerta).where(Alerta.estado == "POR_REPORTAR"))
         if tiene(yo, "casos.crear") else 0,
-        # al N2 o superior, los que nadie ha tomado; al N1, los que le devolvieron
+        # al N2 o superior, los que nadie ha tomado; al N1, los suyos devueltos o con algo del N2 sin leer
         "escalamientos": db.scalar(select(func.count()).select_from(Escalamiento).where(
             Escalamiento.estado == "PENDIENTE" if tiene(yo, "casos.revisar")
-            else (Escalamiento.estado == "DEVUELTO") & (Escalamiento.creador_id == yo.id))) if tiene(yo, "casos.crear") else 0,
+            else ((Escalamiento.estado == "DEVUELTO") | Escalamiento.novedad.is_not(None)) & (Escalamiento.creador_id == yo.id)))
+        if tiene(yo, "casos.crear") else 0,
+        # avisos en pantalla para quien escaló: lo que hizo el N2 y no ha leído
+        "novedades": [{"id": e.id, "numero": e.numero, "caso_numero": e.caso_numero, "cliente": e.cliente.codigo if e.cliente else None,
+                       "titulo": e.titulo, "novedad": e.novedad, "en": e.novedad_en}
+                      for e in db.scalars(select(Escalamiento).where(Escalamiento.creador_id == yo.id, Escalamiento.novedad.is_not(None))
+                                          .order_by(Escalamiento.novedad_en.desc()).limit(50)).unique()] if tiene(yo, "casos.crear") else [],
     }
 
 

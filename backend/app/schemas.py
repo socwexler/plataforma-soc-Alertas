@@ -467,6 +467,7 @@ class EscalamientoOut(ORM):
     glpi_error: str | None
     reabierto_en: datetime | None = None
     reaperturas: int = 0
+    novedad: Literal["resuelto", "devuelto", "comentario"] | None = None    # sin leer; solo para quien lo escaló
     minutos_tomar: int = 0      # hasta que un N2 lo tomó (o lo que lleva esperando); si se reabrió, desde la reapertura
     minutos_total: int = 0      # hasta que se resolvió (o lo que lleva abierto)
 

@@ -2,23 +2,25 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { api, token } from "../api";
 import { useAuth } from "../auth";
-import { copiarHtml, copiarTexto, duracion, ESTADOS_GLPI, fechaHora, infoGlpi } from "../util";
+import { copiarHtml, copiarTexto, duracion, ESTADOS_GLPI, fechaHora, infoGlpi, NOVEDADES } from "../util";
 import { descargar, imagenesPegadas, Miniatura, peso, subirAdjuntos, TIPOS_GESTION } from "./Adjuntos";
-import { Campo, Crit, Modal as Ventana, MsgError } from "./Ui";
+import { Campo, Crit, esLaDeEncima, Modal as Ventana, MsgError } from "./Ui";
 
 export const ESTADOS_ESCAL = { PENDIENTE: "Pendiente", EN_ATENCION: "En atención", DEVUELTO: "Devuelto al N1", RESUELTO: "Resuelto" };
 /** Ventana que recibe capturas con Ctrl+V en cualquier parte. */
 function Modal({ onPegar, ...p }) {
+  const marco = useRef(null);
   useEffect(() => {
     if (!onPegar) return undefined;
-    const f = (ev) => { const l = imagenesPegadas(ev); if (l.length) { ev.preventDefault(); onPegar(l); } };
+    const f = (ev) => { if (!esLaDeEncima(marco.current)) return; const l = imagenesPegadas(ev); if (l.length) { ev.preventDefault(); onPegar(l); } };
     document.addEventListener("paste", f);
     return () => document.removeEventListener("paste", f);
   });
-  return <Ventana {...p} />;
+  return <Ventana {...p} marco={marco} />;
 }
 const PRIORIDADES = ["Crítica", "Alta", "Media", "Baja"];
 const NOTAS = { devuelto: "devuelto al N1", respuesta: "respuesta del N1", conclusion: "conclusión", glpi: "desde GLPI", estado: "cambio", reabierto: "reabierto · respuesta del cliente", archivo: "archivos", correo: "correo al cliente" };
+export const Nuevo = ({ v }) => (v ? <span className="badge esc-nuevo" title={`${NOVEDADES[v]} este escalamiento y no lo ha leído`}>Nuevo</span> : null);
 export const EstadoEscal = ({ v }) => <span className={`badge esc-${v}`}>{ESTADOS_ESCAL[v] || v}</span>;
 const avisar = () => window.dispatchEvent(new Event("revision-cambio"));   // refresca los contadores del menú
 
@@ -186,7 +188,15 @@ export function DetalleEscalamiento({ id, falla, onCambio, onCerrar }) {
   const [ocupado, setOcupado] = useState(false);
   const [tab, setTab] = useState("detalle");
   const [msg, setMsg] = useState(null);
-  useEffect(() => { api(`/escalamientos/${id}`).then(setE).catch(setError); infoGlpi(api).then(setGlpi); }, [id]);
+  // al abrirlo queda leído lo que hizo el N2: se actualizan el contador del menú y la lista
+  const cambio = useRef(onCambio); cambio.current = onCambio;
+  const leer = useCallback(() => api(`/escalamientos/${id}`).then((x) => { setE(x); if (x.novedad) { avisar(); cambio.current?.(x); } }), [id]);
+  useEffect(() => { leer().catch(setError); infoGlpi(api).then(setGlpi); }, [leer]);
+  useEffect(() => {    // el N2 hizo algo mientras estaba abierto
+    const f = (ev) => { if (ev.detail === id) leer().catch(() => {}); };
+    window.addEventListener("escalamiento-novedad", f);
+    return () => window.removeEventListener("escalamiento-novedad", f);
+  }, [id, leer]);
 
   const con = async (fn, despues) => {
     setOcupado(true); setError(null);
@@ -290,7 +300,7 @@ export default function EscalamientosCaso({ caso, onCambio }) {
       {lista?.length === 0 && <p className="tenue" style={{ marginTop: 0 }}>Si necesita apoyo del N2, escálela desde aquí: queda ligada a {caso.numero} y a {caso.cliente.codigo}.</p>}
       {lista?.map((e) => (
         <button key={e.id} type="button" className="esc-item" onClick={() => setVer(e.id)}>
-          <span><b>{e.numero}</b> <EstadoEscal v={e.estado} /></span>
+          <span><b>{e.numero}</b> <EstadoEscal v={e.estado} /> <Nuevo v={e.novedad} /></span>
           <small className="tenue">{e.creador_nombre} · {fechaHora(e.creado_en)}{e.atiende_nombre && ` · atiende ${e.atiende_nombre}`}</small>
         </button>
       ))}

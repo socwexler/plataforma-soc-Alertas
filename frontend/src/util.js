@@ -100,3 +100,6 @@ export function infoGlpi(api) {
   if (!_glpi) _glpi = api("/glpi/estado").catch(() => ({ activo: false }));
   return _glpi;
 }
+
+/** Lo que hizo el N2 en un escalamiento y quien lo escaló no ha leído. */
+export const NOVEDADES = { resuelto: "El N2 resolvió", devuelto: "El N2 devolvió", comentario: "El N2 comentó en" };
