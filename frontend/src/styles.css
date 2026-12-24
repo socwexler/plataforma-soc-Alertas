@@ -102,34 +102,30 @@ h3 { overflow-wrap: anywhere; font-size: 12.5px; margin: 0 0 6px; text-transform
 
 /* ---------- estructura: menú lateral y marco principal ---------- */
 .app { display: grid; grid-template-columns: 236px 1fr; min-height: 100vh; background: var(--fondo-app); }
-.lateral { display: flex; flex-direction: column; position: sticky; top: 0; height: 100vh; padding: 18px 12px 14px; color: var(--lat-tx); }
+.lateral { display: flex; flex-direction: column; position: sticky; top: 0; height: 100vh; padding: clamp(10px, 2vh, 18px) 12px 12px; color: var(--lat-tx); }
 .lateral .usuario-box { border-color: var(--lat-linea); }
-.lateral .interruptor { background: rgba(255, 255, 255, .18); }
-.lateral .interruptor.on { background: var(--degradado); }
-.marca { display: flex; align-items: center; gap: 12px; padding: 4px 8px 22px; }
+.marca { display: flex; align-items: center; gap: 12px; padding: 4px 8px clamp(10px, 2.2vh, 22px); }
 .marca .iso { width: 40px; height: 40px; padding: 5px; border-radius: 13px; background: #fff; flex: none; box-shadow: 0 8px 22px rgba(255, 0, 61, .35); }
 .marca .iso svg { display: block; width: 100%; height: 100%; }
 .marca b { display: block; font-size: 16.5px; font-weight: 700; letter-spacing: -.03em; line-height: 1.1; white-space: nowrap; }
 .marca b span { color: var(--rojo); }
 .marca small { display: block; color: var(--lat-sub); font-size: 11.5px; margin-top: 2px; }
-.menu { display: flex; flex-direction: column; gap: 3px; flex: 1; overflow-y: auto; }
-.menu a { color: var(--lat-tx); text-decoration: none; padding: 10px 12px; border-radius: 12px; display: flex; gap: 12px; align-items: center; font-weight: 500; transition: background .15s; }
+/* Cada opción mide 40 px y se encoge (hasta 26) solo si el menú no cabe: el del administrador, con 15, no se desplaza desde unos 600 px de alto */
+.menu { display: flex; flex-direction: column; gap: 2px; flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: thin; scrollbar-color: rgba(255, 255, 255, .22) transparent; }
+.menu a { color: var(--lat-tx); text-decoration: none; white-space: nowrap; line-height: 20px; padding: 0 12px; border-radius: 12px; display: flex; flex: 0 1 40px; min-height: 26px; gap: 11px; align-items: center; font-weight: 500; transition: background .15s; }
 .menu a svg { width: 19px; height: 19px; flex: none; opacity: .85; }
 .menu a:hover { background: rgba(255, 255, 255, .06); }
 .menu a.active { background: var(--activo-bg); color: var(--activo-tx); font-weight: 600; box-shadow: inset 3px 0 0 var(--rojo); }
 .menu a.active svg { opacity: 1; }
-.menu .sep { margin: 14px 12px 4px; font-size: 11px; text-transform: uppercase; letter-spacing: .08em; color: var(--lat-sub); font-weight: 600; }
-.menu .cuenta { margin-left: auto; background: var(--rojo); color: #fff; font-size: 11px; font-weight: 700; border-radius: 999px; padding: 1px 7px; }
-.usuario-box { padding: 14px 8px 0; margin-top: 10px; border-top: 1px solid var(--borde); font-size: 13px; display: grid; gap: 4px; }
-.usuario-box .quien b { display: block; font-weight: 600; }
+.menu .sep { margin: clamp(5px, 1.4vh, 14px) 12px 3px; flex: none; line-height: 16px; font-size: 11px; text-transform: uppercase; letter-spacing: .08em; color: var(--lat-sub); font-weight: 600; }
+.menu .cuenta { margin-left: auto; background: var(--rojo); color: #fff; font-size: 11px; line-height: 17px; font-weight: 700; border-radius: 999px; padding: 1px 7px; }
+.usuario-box { padding: 11px 4px 0 8px; margin-top: 8px; border-top: 1px solid var(--borde); font-size: 13px; display: flex; align-items: center; gap: 4px; }
+.usuario-box .quien { flex: 1; min-width: 0; }
+.usuario-box .quien b { display: block; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .usuario-box .quien span { color: var(--lat-sub); font-size: 12px; }
-.lado-btn { display: flex; align-items: center; gap: 12px; width: 100%; border: 0; background: none; color: var(--lat-tx); font: inherit; font-weight: 500; padding: 9px 4px; cursor: pointer; border-radius: 10px; text-align: left; }
-.lado-btn:hover { color: #ff7d9b; }
+.lado-btn { display: grid; place-items: center; width: 34px; height: 34px; flex: none; border: 0; background: none; color: var(--lat-tx); padding: 0; cursor: pointer; border-radius: 10px; }
+.lado-btn:hover { color: #ff7d9b; background: rgba(255, 255, 255, .06); }
 .lado-btn svg { width: 18px; height: 18px; flex: none; }
-.interruptor { margin-left: auto; width: 36px; height: 20px; border-radius: 99px; background: var(--borde-2); position: relative; flex: none; transition: background .2s; }
-.interruptor::after { content: ""; position: absolute; top: 3px; left: 3px; width: 14px; height: 14px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(0, 0, 0, .25); transition: transform .2s; }
-.interruptor.on { background: var(--degradado); }
-.interruptor.on::after { transform: translateX(16px); }
 .principal { margin: 12px 12px 12px 0; padding: 24px 26px 44px; min-width: 0; background: var(--marco); border: 1px solid var(--borde); border-radius: 24px;
   box-shadow: var(--sombra); backdrop-filter: blur(8px); }
 .cabecera { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 22px; flex-wrap: wrap; }
@@ -279,10 +275,8 @@ table.tabla { width: 100%; border-collapse: separate; border-spacing: 0; }
   .lateral { position: static; height: auto; padding-bottom: 6px; }
   .marca { padding-bottom: 12px; }
   .menu { flex-direction: row; flex-wrap: wrap; overflow: visible; }
-  .menu a { padding: 7px 10px; }
+  .menu a { padding: 7px 10px; flex: none; }
   .menu .sep { display: none; }
-  .usuario-box { grid-template-columns: 1fr auto auto; align-items: center; }
-  .usuario-box .lado-btn { width: auto; }
   .g2, .g3, .g4, .detalle-caso { grid-template-columns: 1fr; }
   .span2 { grid-column: auto; }
   .principal { margin: 0 8px 8px; padding: 18px 16px 32px; border-radius: 18px; }

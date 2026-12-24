@@ -82,12 +82,10 @@ export default function Layout() {
           {puede("config.admin") && <NavLink to="/configuracion"><Icono n="config" />Configuración</NavLink>}
         </nav>
         <div className="usuario-box">
-          <div className="quien"><b>{usuario.nombre}</b><span>{ROLES[usuario.rol]}</span></div>
-          <button type="button" className="lado-btn" onClick={salir}><Icono n="salir" />Cerrar sesión</button>
-          <button type="button" className="lado-btn" role="switch" aria-checked={oscuro} onClick={alternarTema}
-                  title={oscuro ? "Cambiar a modo día" : "Cambiar a modo noche"}>
-            <Icono n={oscuro ? "luna" : "sol"} />{oscuro ? "Modo noche" : "Modo día"}<span className={`interruptor ${oscuro ? "on" : ""}`} aria-hidden="true" />
-          </button>
+          <div className="quien"><b title={usuario.nombre}>{usuario.nombre}</b><span>{ROLES[usuario.rol]}</span></div>
+          <button type="button" className="lado-btn" role="switch" aria-checked={oscuro} aria-label="Modo noche" onClick={alternarTema}
+                  title={oscuro ? "Cambiar a modo día" : "Cambiar a modo noche"}><Icono n={oscuro ? "sol" : "luna"} /></button>
+          <button type="button" className="lado-btn" aria-label="Cerrar sesión" title="Cerrar sesión" onClick={salir}><Icono n="salir" /></button>
         </div>
       </aside>
       <main className="principal"><Outlet /></main>
