@@ -164,7 +164,7 @@ El SIEM envía un correo al buzón de GLPI y GLPI crea el ticket. **Toda alerta 
 
 ### Escalamientos a N2
 
-Lo que un N1 le pide a un N2 sobre una alerta **ya reportada**. Cada escalamiento (`ESC-0001`) queda ligado al número de la alerta (WX) y, por ella, al cliente. Es interno: no cuenta como caso ni sale en informes, presentaciones o correos del cliente.
+Lo que un N1 le pide a un N2 sobre una alerta **ya reportada**. Cada escalamiento (`ESC-0001`) queda ligado al número de la alerta (WX) y, por ella, al cliente. Es interno: no cuenta como caso ni sale en informes o presentaciones. Al cliente solo le llega la respuesta que se prepare para él (ver abajo).
 
 | Estado en la plataforma | Estado del ticket en GLPI |
 |---|---|
@@ -177,8 +177,10 @@ Lo que un N1 le pide a un N2 sobre una alerta **ya reportada**. Cada escalamient
 - **Desde GLPI:** cree el ticket en la entidad del cliente con el texto configurado y el número de la alerta en el título: `Escalamiento N2 [WX1234] asunto`. La plataforma lo trae cada `GLPI_ESCAL_MINUTOS` minutos o con **Buscar en GLPI**.
 - **Sin enlazar:** si el ticket no trae el número, trae varios, la alerta no existe o es de otro cliente, no se adivina: queda en esa pestaña con el motivo y se enlaza a mano, o se corrige el título en GLPI.
 - **Ida y vuelta:** comentarios, técnico, estado y solución pasan en los dos sentidos. Un técnico de GLPI se reconoce como usuario de la plataforma si tiene el mismo nombre de usuario o el mismo nombre. GLPI asigna como técnico a quien crea el ticket; a esa persona no se la toma como el N2 que lo atiende.
-- **Fallas:** si GLPI no responde, el escalamiento se guarda igual y se reintenta. Un ticket cerrado en GLPI no se reabre desde la plataforma.
-- **Evidencias:** quedan en la alerta; no se copian al ticket del escalamiento.
+- **Fallas:** si GLPI no responde, el escalamiento se guarda igual y se reintenta. Si alguien cierra el ticket en GLPI, el escalamiento queda resuelto; solo se reabre con el botón **Reabrir**.
+- **Archivos y capturas:** se adjuntan o se pegan con Ctrl+V al escalar y en el detalle, con los mismos tipos y límites que la alerta, y también correos `.eml` y `.msg`. Con la conexión activa van como documentos del ticket. Los que alguien agregue directamente en GLPI no se traen.
+- **Respuesta al cliente:** pestaña del escalamiento con un correo de solo texto, sin la plantilla de la alerta. Se propone con lo que pidió el cliente y la conclusión del N2, y el analista lo edita. Lleva únicamente los archivos marcados **Para el cliente** (ninguno viene marcado). Se usa con *Copiar para correo*, *Copiar asunto*, *Copiar texto plano* o *Generar borrador de Outlook*. Los destinatarios salen del cliente, el asunto es el de la alerta con «RE:», y avisa si el texto menciona a otro cliente o datos internos (ESC, N2, SLA). **No se envía nada.** Queda en la conversación quién generó el borrador, para quién y con qué texto.
+- **Reabrir:** si el cliente vuelve a responder, cualquier analista lo reabre con lo que dijo. Queda pendiente para el N2 con la nueva solicitud, y la conclusión y la respuesta anteriores se conservan en la conversación. Los tiempos cuentan desde la reapertura. El ticket de GLPI también se reabre; si GLPI no lo permite, se avisa.
 - **Quién:** N1 a Administrador crean, comentan, responden y enlazan; tomar, devolver, liberar y resolver es de N2 o superior. El CISO no los ve. El menú muestra al N2 los pendientes y al N1 los suyos devueltos.
 - **Activarlo:** *Configuración → GLPI → Conectar los escalamientos a N2 con GLPI*. Se reconocen por el texto del título o por una categoría propia; se puede indicar el grupo al que se asignan y una entidad aparte, si los clientes entran a GLPI y no deben verlos. Sin la conexión, los escalamientos funcionan solo en la plataforma.
 
@@ -481,7 +483,7 @@ docker compose exec api python -m scripts.migrar_bitacora "/datos/BITACORA_NOC.x
 |---|:-:|:-:|:-:|:-:|:-:|:-:|
 | Ver todos los casos | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | Crear casos; editar y comentar los propios | ✓ | ✓ | ✓ | ✓ | – | ✓ |
-| Escalar alertas a N2, comentar y responder | ✓ | ✓ | ✓ | ✓ | – | ✓ |
+| Escalar alertas a N2, comentar, reabrir y preparar la respuesta al cliente | ✓ | ✓ | ✓ | ✓ | – | ✓ |
 | Tomar, devolver y resolver escalamientos | – | ✓ | ✓ | ✓ | – | ✓ |
 | Consultar la base de conocimiento | ✓ | ✓ | ✓ | ✓ | – | ✓ |
 | Revisar casos de N1; editar, comentar y anular cualquiera | – | ✓ | ✓ | ✓ | – | ✓ |

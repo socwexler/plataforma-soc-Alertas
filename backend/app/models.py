@@ -415,6 +415,11 @@ class Escalamiento(Base):
     tomado_en: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     resuelto_en: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     conclusion: Mapped[str | None] = mapped_column(Text)
+    solicitud: Mapped[str | None] = mapped_column(Text)              # lo que pidió o respondió el cliente (la última)
+    respuesta: Mapped[str | None] = mapped_column(Text)              # texto del correo para el cliente; vacío: se propone uno
+    respuesta_por: Mapped[str | None] = mapped_column(String(120))
+    reabierto_en: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))   # los tiempos cuentan desde aquí
+    reaperturas: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     glpi_ticket_id: Mapped[int | None] = mapped_column(Integer, unique=True)
     glpi_entidad_id: Mapped[int | None] = mapped_column(Integer)
     # Última lectura del ticket: de GLPI solo se aplica lo que cambió desde ella
@@ -426,6 +431,7 @@ class Escalamiento(Base):
     caso: Mapped[Caso | None] = relationship()
     cliente_entidad: Mapped[Cliente | None] = relationship(foreign_keys=[cliente_id])
     notas: Mapped[list["EscalamientoNota"]] = relationship(order_by="EscalamientoNota.creado_en, EscalamientoNota.id", cascade="all, delete-orphan")
+    adjuntos: Mapped[list["EscalamientoAdjunto"]] = relationship(order_by="EscalamientoAdjunto.id", cascade="all, delete-orphan")
 
     @property
     def cliente(self) -> Cliente | None:
@@ -445,10 +451,34 @@ class EscalamientoNota(Base):
     escalamiento_id: Mapped[int] = mapped_column(ForeignKey("escalamientos.id", ondelete="CASCADE"), index=True)
     autor_id: Mapped[int | None] = mapped_column(ForeignKey("usuarios.id"))
     autor_nombre: Mapped[str] = mapped_column(String(120))
-    tipo: Mapped[str] = mapped_column(String(12))   # estado | comentario | devuelto | respuesta | conclusion | glpi
+    tipo: Mapped[str] = mapped_column(String(12))   # estado | comentario | devuelto | respuesta | conclusion | glpi | reabierto | archivo | correo
     texto: Mapped[str] = mapped_column(Text)
     por_publicar: Mapped[bool] = mapped_column(Boolean, default=False)   # falta llevarla al ticket
     glpi_seguimiento_id: Mapped[int | None] = mapped_column(Integer)
+    creado_en: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class EscalamientoAdjunto(Base):
+    """Archivos y capturas del escalamiento. Son internos: al cliente solo van los marcados (`incluir`), en la respuesta.
+    EVIDENCIA: imagen dentro del correo; ADJUNTO: archivo aparte; GESTION: correos del cliente (.eml, .msg), nunca se envían."""
+    __tablename__ = "escalamiento_adjuntos"
+    __table_args__ = (CheckConstraint("tipo IN ('EVIDENCIA', 'ADJUNTO', 'GESTION')", name="ck_escal_adjunto_tipo"),
+                      CheckConstraint("tipo <> 'GESTION' OR NOT incluir", name="ck_escal_adjunto_gestion"))
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    escalamiento_id: Mapped[int] = mapped_column(ForeignKey("escalamientos.id", ondelete="CASCADE"), index=True)
+    nombre: Mapped[str] = mapped_column(String(160))
+    tipo: Mapped[str] = mapped_column(String(10))
+    mime: Mapped[str] = mapped_column(String(100))
+    tamano: Mapped[int] = mapped_column(Integer)
+    sha256: Mapped[str] = mapped_column(String(64))
+    ancho: Mapped[int | None] = mapped_column(Integer)
+    incluir: Mapped[bool] = mapped_column(Boolean, default=False)      # va en la respuesta al cliente: se marca a mano
+    descripcion: Mapped[str | None] = mapped_column(String(300))
+    glpi_documento_id: Mapped[int | None] = mapped_column(Integer)
+    contenido: Mapped[bytes] = mapped_column(LargeBinary, deferred=True)
+    subido_por_id: Mapped[int | None] = mapped_column(ForeignKey("usuarios.id"))
+    subido_por: Mapped[str] = mapped_column(String(120))
     creado_en: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 

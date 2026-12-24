@@ -16,7 +16,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 CORREOS: list[dict] = []
 PETICIONES: list[dict] = []
-ESTADO = {"smtp": True, "glpi": True, "ajeno": False, "rechazo": False, "sp_lectura": False,
+ESTADO = {"smtp": True, "glpi": True, "ajeno": False, "rechazo": False, "cerrado": False, "sp_lectura": False,
           "varios": False, "perder": False}   # varios: un número por ticket (8001…); perder: crea el ticket y responde error una vez
 # sp_lectura: Graph sin rol write   # rechazo: GLPI no acepta pasar a Aprobación (10)
 SP = "/sp"   # carpeta de SharePoint de prueba (la misma que se monta en la plataforma)
@@ -384,6 +384,8 @@ class Web(BaseHTTPRequestHandler):
         if not ESTADO["glpi"]:
             return self._r(400, b'["ERROR","falla simulada"]')
         t = PROPIOS.get(tid) or TICKETS.get(tid) or PROPIOS.setdefault(tid, {"id": tid, "status": 2})
+        if ESTADO["cerrado"] and t["status"] == 6:    # no deja tocar un ticket cerrado
+            e.pop("status", None)
         if "status" in e and not (ESTADO["rechazo"] and e["status"] == 10):   # GLPI ignora la transición sin error
             t["status"] = e["status"]
         if "content" in e:

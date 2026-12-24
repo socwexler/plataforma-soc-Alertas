@@ -104,6 +104,34 @@ def validar(nombre: str | None, datos: bytes, tipo: str, max_mb: int | None = No
             "sha256": hashlib.sha256(datos).hexdigest()}
 
 
+def tipo_para(nombre: str | None) -> str:
+    """Imagen → EVIDENCIA; correo guardado → GESTION (nunca va al cliente); lo demás → ADJUNTO."""
+    ext = limpiar_nombre(nombre).rpartition(".")[2].lower()
+    return "EVIDENCIA" if ext in IMAGENES else "GESTION" if ext in CORREOS else "ADJUNTO"
+
+
+def leer(existentes, archivos, tipo: str | None, descripciones: list[str] = (), donde: str = "caso") -> list[dict]:
+    """Campos de cada archivo. Todo o nada: si uno no es válido, no se acepta ninguno. tipo None: según la extensión."""
+    if len(descripciones) > len(archivos) or any(len(d.strip()) > 300 for d in descripciones):
+        raise ErrorAdjunto("Cada descripción admite hasta 300 caracteres, una por archivo")
+    if len(archivos) > 20:
+        raise ErrorAdjunto("Máximo 20 archivos a la vez")
+    limite, usado = settings.adjuntos_caso_max_mb * MB, sum(a.tamano for a in existentes)
+    huellas, nuevos = {(a.sha256, a.tipo) for a in existentes}, []
+    for f in archivos:
+        t = tipo or tipo_para(f.filename)
+        d = validar(f.filename, f.file.read(settings.adjunto_max_mb * MB + 1), t)
+        if (d["sha256"], t) in huellas:
+            raise ErrorAdjunto(f"{d['nombre']}: ese archivo ya está en el {donde}")
+        usado += d["tamano"]
+        if usado > limite:
+            raise ErrorAdjunto(f"El {donde} superaría {settings.adjuntos_caso_max_mb} MB en archivos")
+        huellas.add((d["sha256"], t))
+        desc = descripciones[len(nuevos)].strip() if len(nuevos) < len(descripciones) else ""
+        nuevos.append({**d, "descripcion": desc or None})
+    return nuevos
+
+
 def texto_de(a) -> str:
     """Texto de los adjuntos de texto, para buscar menciones a otros clientes."""
     if a.mime not in TEXTO.values():

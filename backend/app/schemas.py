@@ -413,8 +413,9 @@ class EscalamientoIn(BaseModel):
     caso_id: int
     motivo: str = Field(min_length=10, max_length=8000)
     prioridad: Criticidad | None = None    # vacía: la criticidad de la alerta
+    solicitud: str | None = Field(None, max_length=8000)    # lo que pidió el cliente, si aplica
 
-    @field_validator("motivo", mode="before")
+    @field_validator("motivo", "solicitud", mode="before")
     @classmethod
     def _limpio(cls, v):
         return v.strip() if isinstance(v, str) else v
@@ -424,6 +425,16 @@ class TextoIn(BaseModel):
     texto: str = Field(min_length=3, max_length=8000)
 
     @field_validator("texto", mode="before")
+    @classmethod
+    def _limpio(cls, v):
+        return v.strip() if isinstance(v, str) else v
+
+
+class RespuestaIn(BaseModel):
+    texto: str = Field(max_length=20000)                    # vacío: vuelve al texto propuesto
+    solicitud: str | None = Field(None, max_length=8000)    # solo se cambia si se envía
+
+    @field_validator("texto", "solicitud", mode="before")
     @classmethod
     def _limpio(cls, v):
         return v.strip() if isinstance(v, str) else v
@@ -454,7 +465,9 @@ class EscalamientoOut(ORM):
     glpi_ticket_id: int | None
     glpi_estado: int | None
     glpi_error: str | None
-    minutos_tomar: int = 0      # hasta que un N2 lo tomó (o lo que lleva esperando)
+    reabierto_en: datetime | None = None
+    reaperturas: int = 0
+    minutos_tomar: int = 0      # hasta que un N2 lo tomó (o lo que lleva esperando); si se reabrió, desde la reapertura
     minutos_total: int = 0      # hasta que se resolvió (o lo que lleva abierto)
 
 
@@ -467,9 +480,25 @@ class EscalamientoNotaOut(ORM):
     creado_en: datetime
 
 
+class EscalamientoAdjuntoOut(ORM):
+    id: int
+    nombre: str
+    tipo: Literal["EVIDENCIA", "ADJUNTO", "GESTION"]
+    mime: str
+    tamano: int
+    incluir: bool
+    descripcion: str | None
+    glpi_documento_id: int | None
+    subido_por_id: int | None
+    subido_por: str
+    creado_en: datetime
+
+
 class EscalamientoDetalle(EscalamientoOut):
     motivo: str
     conclusion: str | None
+    solicitud: str | None
+    adjuntos: list[EscalamientoAdjuntoOut]
     notas: list[EscalamientoNotaOut]
 
 

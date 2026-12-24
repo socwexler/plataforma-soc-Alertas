@@ -5,11 +5,14 @@ export const TIPOS = ".png,.jpg,.jpeg,.pdf,.docx,.xlsx,.pptx,.txt,.log,.csv,.jso
 export const TIPOS_GESTION = `.eml,.msg,${TIPOS}`;
 export const peso = (b) => (b >= 1048576 ? `${(b / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(b / 1024))} KB`);
 
-export async function subirAdjuntos(casoId, archivos, tipo, descripciones = []) {
+/** De quién son los archivos: el número de un caso o la ruta de otro registro («/api/escalamientos/3»). */
+const base = (de) => (String(de).startsWith("/") ? de : `/api/casos/${de}`);
+
+export async function subirAdjuntos(de, archivos, tipo, descripciones = []) {
   const fd = new FormData();
   [...archivos].forEach((a, i) => { fd.append("archivos", a); fd.append("descripciones", descripciones[i] || ""); });
-  fd.append("tipo", tipo);
-  const r = await fetch(`/api/casos/${casoId}/adjuntos`, { method: "POST", headers: { Authorization: `Bearer ${token.get()}` }, body: fd });
+  if (tipo) fd.append("tipo", tipo);
+  const r = await fetch(`${base(de)}/adjuntos`, { method: "POST", headers: { Authorization: `Bearer ${token.get()}` }, body: fd });
   const c = await r.json().catch(() => null);
   if (!r.ok) throw new Error(typeof c?.detail === "string" ? c.detail : `Error ${r.status} al subir el archivo`);
   return c;
@@ -34,8 +37,8 @@ export async function enviarEstado(casoId, estado, comentario, archivos) {
   return c;
 }
 
-async function traer(casoId, a) {
-  const r = await fetch(`/api/casos/${casoId}/adjuntos/${a.id}`, { headers: { Authorization: `Bearer ${token.get()}` } });
+async function traer(de, a) {
+  const r = await fetch(`${base(de)}/adjuntos/${a.id}`, { headers: { Authorization: `Bearer ${token.get()}` } });
   if (!r.ok) throw new Error(`No se pudo abrir ${a.nombre}`);
   return URL.createObjectURL(await r.blob());
 }
@@ -46,7 +49,7 @@ export async function descargar(casoId, a) {
   setTimeout(() => URL.revokeObjectURL(url), 60000);
 }
 
-function Miniatura({ casoId, a }) {
+export function Miniatura({ casoId, a }) {
   const [src, setSrc] = useState(null);
   useEffect(() => {
     let url; let vivo = true;

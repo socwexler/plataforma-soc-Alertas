@@ -85,9 +85,11 @@ def _linea_escal(e) -> str:
     return f"{e.numero} · {e.caso_numero or 'sin alerta enlazada'} · {e.cliente.codigo if e.cliente else 'sin cliente'} · prioridad {e.prioridad}{enlace}"
 
 
-def escalamiento_nuevo(db: Session, e):
+def escalamiento_nuevo(db: Session, e, reabre: str | None = None):
+    """Nuevo, o reabierto porque el cliente volvió a responder (reabre: quién lo reabrió)."""
     if settings.aviso_escalamientos:
-        _encolar(db, "escalamiento", f"Escalamiento a N2: {e.numero}", f"{_linea_escal(e)}\n\nLo escaló {e.creador_nombre}.")
+        _encolar(db, "escalamiento", f"Escalamiento {'reabierto' if reabre else 'a N2'}: {e.numero}",
+                 f"{_linea_escal(e)}\n\n" + (f"Lo reabrió {reabre} por una respuesta del cliente." if reabre else f"Lo escaló {e.creador_nombre}."))
 
 
 def escalamiento_cambio(db: Session, e, que: str):

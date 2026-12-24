@@ -368,6 +368,9 @@ button.logo-mini:hover { border-color: var(--acento); }
 .esc-item:hover, .esc-item:focus-visible { border-color: var(--acento); }
 .esc-item small { display: block; margin-top: 3px; }
 .seguimiento.tipo-escalamiento, .seguimiento.esc-nota-devuelto { border-color: #eda100; }
+.esc-h small { font-weight: 400; text-transform: none; letter-spacing: 0; }
+.seguimiento.esc-nota-reabierto { border-color: #d6336c; }
+.seguimiento.esc-nota-archivo, .seguimiento.esc-nota-correo { border-color: #5b7fa6; }
 .seguimiento.esc-nota-respuesta, .seguimiento.esc-nota-glpi { border-color: #2a78d6; }
 .seguimiento.esc-nota-conclusion { border-color: #1f9d63; }
 .al-vencida { color: var(--alta-tx); font-weight: 700; }

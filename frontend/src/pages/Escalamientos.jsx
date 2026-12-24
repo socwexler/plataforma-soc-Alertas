@@ -99,7 +99,7 @@ export default function Escalamientos() {
                   <td>{e.cliente ? <span title={e.cliente.nombre}>{e.cliente.codigo}</span> : <span className="tenue">—</span>}</td>
                   <td style={{ minWidth: 220 }}><button type="button" className="enlace" onClick={() => setVer(e.id)}>{e.titulo}</button></td>
                   <td><Crit v={e.prioridad} /></td>
-                  <td><EstadoEscal v={e.estado} />{e.atiende_nombre && <div className="tenue" style={{ fontSize: 12, marginTop: 3 }}>{e.atiende_nombre}</div>}</td>
+                  <td><EstadoEscal v={e.estado} />{e.reaperturas > 0 && <div className="tenue" style={{ fontSize: 12, marginTop: 3 }} title={fechaHora(e.reabierto_en)}>reabierto</div>}{e.atiende_nombre && <div className="tenue" style={{ fontSize: 12, marginTop: 3 }}>{e.atiende_nombre}</div>}</td>
                   <td className="num" title={e.resuelto_en ? "Hasta que se resolvió" : "Lleva abierto"}>{duracion(e.minutos_total)}</td>
                   <td>{e.creador_nombre}<div className="tenue" style={{ fontSize: 12 }}>{fechaHora(e.creado_en)}</div></td>
                   <td><div className="acciones" style={{ flexWrap: "nowrap", justifyContent: "flex-end" }}>

@@ -141,6 +141,8 @@ def _crear_ticket(g: ClienteGLPI, db: Session, e: Escalamiento):
                  ("Alerta", c.alerta), ("Prioridad", e.prioridad), ("Lo escala", e.creador_nombre)]
         if c.glpi_ticket_id:
             filas.append(("Ticket de la alerta", str(c.glpi_ticket_id)))
+        if e.solicitud:
+            filas.append(("Solicitud del cliente", e.solicitud))
         cuerpo = "".join(f"<p><b>{_html(k)}:</b> {_html(v)}</p>" for k, v in filas) + f"<p><b>Qué necesita del N2:</b><br>{_html(e.motivo)}</p>"
         if enlace:
             cuerpo += f'<p><a href="{html.escape(enlace)}">Abrir en la plataforma</a></p>'
@@ -166,17 +168,29 @@ def publicar(db: Session, e: Escalamiento):
                 if not e.glpi_ticket_id:
                     _crear_ticket(g, db, e)
                 tid, actual = e.glpi_ticket_id, g.estado_ticket(e.glpi_ticket_id)
-                if actual in RESUELTOS and e.estado != "RESUELTO":    # no se reabre desde aquí: se toma lo que dice GLPI
-                    _leer(g, db, e, _quien_soy(g))
+                if actual in RESUELTOS and e.estado != "RESUELTO":
+                    if not any(n.por_publicar and n.tipo == "reabierto" for n in e.notas):    # lo cerraron en GLPI: vale lo de GLPI
+                        _leer(g, db, e, _quien_soy(g))
+                        db.commit()
+                        return
+                    actual = g.cambiar_estado(tid, 2)
+                    if actual in RESUELTOS:
+                        raise ErrorGLPI(f"GLPI no permitió reabrir el ticket {tid} ({ESTADOS_GLPI[actual]}). Ábralo de nuevo en GLPI y use «Reintentar»")
+                    e.glpi_estado = actual
                     db.commit()
-                    return
+                if actual not in RESUELTOS:    # en un ticket resuelto no se agregan: van si se reabre
+                    for a in [x for x in e.adjuntos if not x.glpi_documento_id]:
+                        a.glpi_documento_id = g.subir_documento(tid, a)
+                        db.commit()
+                ultima = next((x for x in reversed(e.notas) if x.tipo == "conclusion"), None)
                 for n in [x for x in e.notas if x.por_publicar]:
-                    if n.tipo == "conclusion":
+                    if n is ultima and e.estado == "RESUELTO":
                         if actual not in RESUELTOS:
                             g.resolver_ticket(tid, f"<p>{_html(n.texto)}</p><p>{_html(n.autor_nombre)}, N2 (plataforma SOC)</p>")
                     else:
+                        previo = "Reabierto. Respuesta del cliente: " if n.tipo == "reabierto" else ""
                         r = g._req("POST", "/ITILFollowup", json=g._entrada({"itemtype": "Ticket", "items_id": tid,
-                                   "content": f"<p><b>{_html(n.autor_nombre)}:</b> {_html(n.texto)}</p>"}))
+                                   "content": f"<p><b>{_html(n.autor_nombre)}:</b> {previo}{_html(n.texto)}</p>"}))
                         n.glpi_seguimiento_id = _entero((r or {}).get("id"), None) if isinstance(r, dict) else None
                     n.por_publicar = False
                     db.commit()    # uno por uno: si falla el siguiente, este no se repite
@@ -231,9 +245,21 @@ def _quien_soy(g: ClienteGLPI) -> _Quien:
     return _Quien(g, _entero(s.get("glpiID"), None))
 
 
-def _reabrir(e: Escalamiento):
+def marcar_reapertura(db: Session, e: Escalamiento):
+    """Lo que se anula al reabrir. La conclusión y la respuesta anteriores quedan en la conversación; los tiempos cuentan de nuevo."""
+    if e.respuesta and not any(n.tipo == "correo" and n.texto.endswith(e.respuesta) for n in e.notas):
+        nota(db, e, e.respuesta_por or "Plataforma", "correo", f"Respuesta que se había preparado:\n{e.respuesta}")
+    e.resuelto_en = e.conclusion = e.respuesta = e.respuesta_por = None
+    e.reabierto_en, e.reaperturas = datetime.now(timezone.utc), (e.reaperturas or 0) + 1
+    for a in e.adjuntos:    # los que ya se enviaron no van otra vez en la siguiente respuesta
+        a.incluir = False
+
+
+def _reabrir(db: Session, e: Escalamiento):
+    if e.estado == "RESUELTO":
+        marcar_reapertura(db, e)
+        e.tomado_en = e.reabierto_en if e.atiende_nombre else None
     e.estado = "EN_ATENCION" if e.atiende_nombre else "PENDIENTE"
-    e.resuelto_en = e.conclusion = None
 
 
 def _leer(g: ClienteGLPI, db: Session, e: Escalamiento, q: _Quien):
@@ -263,7 +289,7 @@ def _leer(g: ClienteGLPI, db: Session, e: Escalamiento, q: _Quien):
     if est != antes or tecnico != e.glpi_tecnico:
         previo = e.estado
         if est in RESUELTOS:
-            if e.estado != "RESUELTO":
+            if e.estado != "RESUELTO" and antes not in RESUELTOS:    # si ya lo estaba, se reabrió aquí y falta reabrirlo allá
                 sols = g._req("GET", f"/Ticket/{tid}/ITILSolution", params={"range": "0-49"}) or []
                 ult = max(sols, key=lambda x: _entero(x.get("id"), 0), default={})
                 u, nombre = q.usuario(db, ult.get("users_id") or tec)
@@ -281,7 +307,7 @@ def _leer(g: ClienteGLPI, db: Session, e: Escalamiento, q: _Quien):
                 avisos.escalamiento_cambio(db, e, "devuelto")
         else:
             if (e.estado == "RESUELTO" and antes in RESUELTOS) or (e.estado == "DEVUELTO" and antes == EN_ESPERA):
-                _reabrir(e)
+                _reabrir(db, e)
             if tec and tecnico != e.glpi_tecnico and e.estado in ("PENDIENTE", "EN_ATENCION"):
                 u, nombre = q.usuario(db, tec)
                 e.estado, e.atiende_id, e.atiende_nombre = "EN_ATENCION", u.id if u else None, nombre

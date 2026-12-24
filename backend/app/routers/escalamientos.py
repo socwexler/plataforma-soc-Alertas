@@ -2,15 +2,17 @@
 from datetime import datetime, timedelta, timezone
 from typing import Literal
 
-from fastapi import APIRouter, Depends, HTTPException
+from urllib.parse import quote
+
+from fastapi import APIRouter, Depends, Form, HTTPException, Response, UploadFile
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
-from .. import avisos, escalamientos as esc
+from .. import adjuntos, avisos, correo, escalamientos as esc
 from ..db import get_db
 from ..glpi import ErrorGLPI
-from ..models import Caso, Escalamiento, Usuario
-from ..schemas import EscalamientoDetalle, EscalamientoIn, EscalamientoOut, EnlaceIn, TextoIn
+from ..models import Caso, Escalamiento, EscalamientoAdjunto, Usuario
+from ..schemas import AdjuntoIn, EnlaceIn, EscalamientoDetalle, EscalamientoIn, EscalamientoOut, RespuestaIn, TextoIn
 from ..security import requiere, tiene
 
 router = APIRouter(prefix="/api/escalamientos", tags=["escalamientos"])
@@ -20,10 +22,10 @@ ANALISTA, REVISOR = requiere("casos.crear"), requiere("casos.revisar")
 
 
 def _salida(e: Escalamiento, modelo=EscalamientoOut):
-    ahora = datetime.now(timezone.utc)
+    ahora, inicio = datetime.now(timezone.utc), e.reabierto_en or e.creado_en
     m = lambda a, b: max(int((b - a).total_seconds() // 60), 0)  # noqa: E731
     return modelo.model_validate(e).model_copy(update={
-        "minutos_tomar": m(e.creado_en, e.tomado_en or e.resuelto_en or ahora), "minutos_total": m(e.creado_en, e.resuelto_en or ahora)})
+        "minutos_tomar": m(inicio, e.tomado_en or e.resuelto_en or ahora), "minutos_total": m(inicio, e.resuelto_en or ahora)})
 
 
 def _uno(db: Session, eid: int, bloquear: bool = False) -> Escalamiento:
@@ -74,8 +76,9 @@ def listar(vista: Literal["abiertos", "devueltos", "sin_enlazar", "resueltos", "
     filas = db.scalars(base.order_by(*orden, Escalamiento.id).offset((max(pagina, 1) - 1) * tamano).limit(min(max(tamano, 1), 200))).unique().all()
     cuenta = dict(db.execute(select(Escalamiento.estado, func.count()).group_by(Escalamiento.estado)).all())
     desde = datetime.now(timezone.utc) - timedelta(days=30)
-    minutos = lambda col: func.avg(func.extract("epoch", col - Escalamiento.creado_en) / 60)  # noqa: E731
-    tomar, resolver = (db.scalar(select(minutos(c)).where(c.is_not(None), Escalamiento.creado_en >= desde))
+    inicio = func.coalesce(Escalamiento.reabierto_en, Escalamiento.creado_en)
+    minutos = lambda col: func.avg(func.extract("epoch", col - inicio) / 60)  # noqa: E731
+    tomar, resolver = (db.scalar(select(minutos(c)).where(c.is_not(None), inicio >= desde))
                        for c in (Escalamiento.tomado_en, Escalamiento.resuelto_en))
     return {
         "total": total, "items": [_salida(e) for e in filas],
@@ -106,7 +109,7 @@ def crear(datos: EscalamientoIn, db: Session = Depends(get_db), yo: Usuario = De
     if c.anulado_en:
         raise HTTPException(409, f"{c.numero} está anulado: no se puede escalar")
     e = Escalamiento(numero=esc.siguiente_numero(db), caso_id=c.id, titulo=" ".join(c.alerta.split())[:300], motivo=datos.motivo,
-                     prioridad=datos.prioridad or c.criticidad or "Media", estado="PENDIENTE", origen="app",
+                     prioridad=datos.prioridad or c.criticidad or "Media", estado="PENDIENTE", origen="app", solicitud=datos.solicitud or None,
                      creador_id=yo.id, creador_nombre=yo.nombre, creado_en=datetime.now(timezone.utc))
     db.add(e)
     db.flush()
@@ -218,3 +221,124 @@ def reintentar(eid: int, db: Session = Depends(get_db), _=Depends(ANALISTA)):
     if not esc.integrado():
         raise HTTPException(400, "Los escalamientos con GLPI no están activados (Configuración → GLPI)")
     return _cerrar(db, e)
+
+
+@router.post("/{eid}/reabrir", response_model=EscalamientoDetalle)
+def reabrir(eid: int, datos: TextoIn, db: Session = Depends(get_db), yo: Usuario = Depends(ANALISTA)):
+    """El cliente volvió a responder: queda pendiente para el N2, con lo que dijo el cliente. Lo puede hacer el N1."""
+    e = _abierto(db, eid, "RESUELTO")
+    if e.caso and e.caso.anulado_en:
+        raise HTTPException(409, f"{e.caso_numero} está anulado")
+    esc.marcar_reapertura(db, e)
+    e.estado, e.solicitud = "PENDIENTE", datos.texto
+    e.atiende_id = e.atiende_nombre = e.tomado_en = None
+    esc.nota(db, e, yo, "reabierto", datos.texto, True)
+    esc.en_caso(db, e, yo, f"{e.numero} reabierto por respuesta del cliente: {datos.texto}")
+    avisos.escalamiento_nuevo(db, e, reabre=yo.nombre)
+    return _cerrar(db, e)
+
+
+# ------------------------------------------------------------------ archivos y capturas
+@router.post("/{eid}/adjuntos", response_model=EscalamientoDetalle, status_code=201)
+def subir(eid: int, archivos: list[UploadFile], descripciones: list[str] = Form([]), db: Session = Depends(get_db), yo: Usuario = Depends(ANALISTA)):
+    """En cualquier estado: después de resolver se necesitan para la respuesta al cliente. Con GLPI van como documentos del ticket."""
+    e = _uno(db, eid, True)
+    try:
+        datos = adjuntos.leer(e.adjuntos, archivos, None, descripciones, "escalamiento")
+    except adjuntos.ErrorAdjunto as x:
+        raise HTTPException(422, str(x))
+    e.adjuntos += [EscalamientoAdjunto(subido_por_id=yo.id, subido_por=yo.nombre, incluir=False, **d) for d in datos]
+    esc.nota(db, e, yo, "archivo", "Agregó " + ", ".join(d["nombre"] for d in datos))
+    return _cerrar(db, e)
+
+
+def _adjunto(db: Session, eid: int, aid: int) -> EscalamientoAdjunto:
+    a = db.get(EscalamientoAdjunto, aid)
+    if not a or a.escalamiento_id != eid:
+        raise HTTPException(404, "Archivo no encontrado")
+    return a
+
+
+@router.get("/{eid}/adjuntos/{aid}")
+def descargar(eid: int, aid: int, db: Session = Depends(get_db), _=Depends(ANALISTA)):
+    a = _adjunto(db, eid, aid)
+    return Response(a.contenido, media_type=a.mime, headers={
+        "Content-Disposition": f"attachment; filename*=UTF-8''{quote(a.nombre)}",
+        "X-Content-Type-Options": "nosniff", "Content-Security-Policy": "default-src 'none'; sandbox", "Cache-Control": "private, no-store"})
+
+
+@router.patch("/{eid}/adjuntos/{aid}", response_model=EscalamientoDetalle)
+def marcar(eid: int, aid: int, datos: AdjuntoIn, db: Session = Depends(get_db), yo: Usuario = Depends(ANALISTA)):
+    e, a = _uno(db, eid, True), _adjunto(db, eid, aid)
+    if datos.incluir is not None and datos.incluir != a.incluir:
+        if a.tipo == "GESTION":
+            raise HTTPException(422, "Es un correo guardado: es interno y no va en la respuesta al cliente")
+        a.incluir = datos.incluir
+        esc.nota(db, e, yo, "archivo", f"{a.nombre}: {'va' if a.incluir else 'no va'} en la respuesta al cliente")
+    if "descripcion" in datos.model_fields_set:
+        a.descripcion = (datos.descripcion or "").strip() or None
+    db.commit()
+    db.expire_all()
+    return _salida(_uno(db, eid), EscalamientoDetalle)
+
+
+@router.delete("/{eid}/adjuntos/{aid}", response_model=EscalamientoDetalle)
+def quitar(eid: int, aid: int, db: Session = Depends(get_db), yo: Usuario = Depends(ANALISTA)):
+    """Quien lo subió o un revisor. Si ya está en el ticket de GLPI, allá se conserva."""
+    e, a = _uno(db, eid, True), _adjunto(db, eid, aid)
+    if a.subido_por_id != yo.id and not tiene(yo, "casos.revisar"):
+        raise HTTPException(403, f"Lo subió {a.subido_por}: solo esa persona o un N2 lo puede quitar")
+    esc.nota(db, e, yo, "archivo", f"Quitó {a.nombre} (SHA-256 {a.sha256[:16]}…)" + (f"; en GLPI queda el documento {a.glpi_documento_id}" if a.glpi_documento_id else ""))
+    e.adjuntos.remove(a)
+    db.commit()
+    db.expire_all()
+    return _salida(_uno(db, eid), EscalamientoDetalle)
+
+
+# ------------------------------------------------------------------ respuesta al cliente
+def _para_responder(db: Session, eid: int, bloquear: bool = False) -> Escalamiento:
+    e = _uno(db, eid, bloquear)
+    if not e.caso_id:
+        raise HTTPException(409, "Enlácelo primero con su alerta (WX…): de ella salen el cliente y sus destinatarios")
+    return e
+
+
+@router.get("/{eid}/respuesta")
+def ver_respuesta(eid: int, db: Session = Depends(get_db), _=Depends(ANALISTA)):
+    return correo.preparar_respuesta(db, _para_responder(db, eid))
+
+
+@router.put("/{eid}/respuesta")
+def guardar_respuesta(eid: int, datos: RespuestaIn, db: Session = Depends(get_db), yo: Usuario = Depends(ANALISTA)):
+    e = _para_responder(db, eid, True)
+    if "solicitud" in datos.model_fields_set:
+        e.solicitud = datos.solicitud or None
+    if (datos.texto or None) != e.respuesta:
+        e.respuesta, e.respuesta_por = datos.texto or None, yo.nombre if datos.texto else None
+    db.commit()
+    db.expire_all()
+    return correo.preparar_respuesta(db, _para_responder(db, eid))
+
+
+@router.post("/{eid}/respuesta.eml")
+def generar_respuesta(eid: int, confirmar: bool = False, db: Session = Depends(get_db), yo: Usuario = Depends(ANALISTA)):
+    """Borrador para Outlook. No envía nada; queda registrado quién lo generó, para quién y con qué texto."""
+    e = _para_responder(db, eid, True)
+    if not e.respuesta:
+        raise HTTPException(409, "Guarde primero el texto de la respuesta")
+    d = correo.preparar_respuesta(db, e)
+    if d["bloqueos"]:
+        raise HTTPException(422, ". ".join(d["bloqueos"]))
+    if d["advertencias"] and not confirmar:
+        raise HTTPException(409, "Confirme las advertencias: " + ". ".join(d["advertencias"]))
+    contenido = correo.borrador_respuesta(e, d)
+    texto = f"Borrador de respuesta al cliente. Para: {', '.join(d['para'])}. CC: {', '.join(d['cc']) or 'ninguno'}"
+    if d["archivos"]:
+        texto += "\nArchivos: " + ", ".join(x["nombre"] for x in d["archivos"])
+    if d["advertencias"]:
+        texto += "\nAdvertencias aceptadas: " + "; ".join(d["advertencias"])
+    esc.en_caso(db, e, yo, f"{e.numero}: {texto[0].lower()}{texto[1:]}")
+    esc.nota(db, e, yo, "correo", f"{texto}\n\n{e.respuesta}")
+    db.commit()
+    return Response(contenido, media_type="message/rfc822",
+                    headers={"Content-Disposition": f'attachment; filename="{e.caso_numero}_{e.cliente.codigo}_respuesta.eml"'})

@@ -559,27 +559,11 @@ def _nota(db: Session, c: Caso, yo: Usuario, texto: str):
 def _leer_archivos(c: Caso, archivos: list[UploadFile], tipo: str, yo: Usuario,
                    descripciones: list[str] = ()) -> list[Adjunto]:
     """Todo o nada: si un archivo no es válido, no se acepta ninguno. descripciones va en el mismo orden que archivos."""
-    if len(descripciones) > len(archivos) or any(len(d.strip()) > 300 for d in descripciones):
-        raise HTTPException(422, "Cada descripción admite hasta 300 caracteres, una por archivo")
-    limite, usado = settings.adjuntos_caso_max_mb * adjuntos.MB, sum(a.tamano for a in c.adjuntos)
-    huellas = {(a.sha256, a.tipo) for a in c.adjuntos}
-    nuevos = []
     try:
-        if len(archivos) > 20:
-            raise adjuntos.ErrorAdjunto("Máximo 20 archivos a la vez")
-        for f in archivos:
-            d = adjuntos.validar(f.filename, f.file.read(settings.adjunto_max_mb * adjuntos.MB + 1), tipo)
-            if (d["sha256"], tipo) in huellas:
-                raise adjuntos.ErrorAdjunto(f"{d['nombre']}: ese archivo ya está en el caso")
-            usado += d["tamano"]
-            if usado > limite:
-                raise adjuntos.ErrorAdjunto(f"El caso superaría {settings.adjuntos_caso_max_mb} MB en archivos")
-            huellas.add((d["sha256"], tipo))
-            desc = descripciones[len(nuevos)].strip() if len(nuevos) < len(descripciones) else ""
-            nuevos.append(Adjunto(caso_id=c.id, incluir=tipo != "GESTION", subido_por=yo.nombre, descripcion=desc or None, **d))
+        return [Adjunto(caso_id=c.id, incluir=tipo != "GESTION", subido_por=yo.nombre, **d)
+                for d in adjuntos.leer(c.adjuntos, archivos, tipo, descripciones)]
     except adjuntos.ErrorAdjunto as e:
         raise HTTPException(422, str(e))
-    return nuevos
 
 
 @router.post("/{cid}/adjuntos", response_model=CasoOut, status_code=201)

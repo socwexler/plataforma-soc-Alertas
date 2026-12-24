@@ -1,13 +1,24 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import { api } from "../api";
+import { api, token } from "../api";
 import { useAuth } from "../auth";
-import { duracion, ESTADOS_GLPI, fechaHora, infoGlpi } from "../util";
-import { Campo, Crit, Modal, MsgError } from "./Ui";
+import { copiarHtml, copiarTexto, duracion, ESTADOS_GLPI, fechaHora, infoGlpi } from "../util";
+import { descargar, imagenesPegadas, Miniatura, peso, subirAdjuntos, TIPOS_GESTION } from "./Adjuntos";
+import { Campo, Crit, Modal as Ventana, MsgError } from "./Ui";
 
 export const ESTADOS_ESCAL = { PENDIENTE: "Pendiente", EN_ATENCION: "En atención", DEVUELTO: "Devuelto al N1", RESUELTO: "Resuelto" };
+/** Ventana que recibe capturas con Ctrl+V en cualquier parte. */
+function Modal({ onPegar, ...p }) {
+  useEffect(() => {
+    if (!onPegar) return undefined;
+    const f = (ev) => { const l = imagenesPegadas(ev); if (l.length) { ev.preventDefault(); onPegar(l); } };
+    document.addEventListener("paste", f);
+    return () => document.removeEventListener("paste", f);
+  });
+  return <Ventana {...p} />;
+}
 const PRIORIDADES = ["Crítica", "Alta", "Media", "Baja"];
-const NOTAS = { devuelto: "devuelto al N1", respuesta: "respuesta del N1", conclusion: "conclusión", glpi: "desde GLPI", estado: "cambio" };
+const NOTAS = { devuelto: "devuelto al N1", respuesta: "respuesta del N1", conclusion: "conclusión", glpi: "desde GLPI", estado: "cambio", reabierto: "reabierto · respuesta del cliente", archivo: "archivos", correo: "correo al cliente" };
 export const EstadoEscal = ({ v }) => <span className={`badge esc-${v}`}>{ESTADOS_ESCAL[v] || v}</span>;
 const avisar = () => window.dispatchEvent(new Event("revision-cambio"));   // refresca los contadores del menú
 
@@ -15,15 +26,21 @@ const avisar = () => window.dispatchEvent(new Event("revision-cambio"));   // re
 export function Escalar({ caso, onListo, onCerrar }) {
   const [prioridad, setPrioridad] = useState(caso.criticidad || "Media");
   const [motivo, setMotivo] = useState("");
+  const [solicitud, setSolicitud] = useState("");
+  const [archivos, setArchivos] = useState([]);
   const [error, setError] = useState(null);
   const [ocupado, setOcupado] = useState(false);
   const guardar = async () => {
     setOcupado(true); setError(null);
-    try { const e = await api("/escalamientos", { metodo: "POST", datos: { caso_id: caso.id, prioridad, motivo } }); avisar(); onListo(e); }
-    catch (e) { setError(e); setOcupado(false); }
+    let e;
+    try { e = await api("/escalamientos", { metodo: "POST", datos: { caso_id: caso.id, prioridad, motivo, solicitud: solicitud || null } }); }
+    catch (err) { setError(err); setOcupado(false); return; }
+    let falla = null;
+    if (archivos.length) await subirAdjuntos(`/api/escalamientos/${e.id}`, archivos).catch((err) => { falla = err; });
+    avisar(); onListo(e, falla);
   };
   return (
-    <Modal titulo={`Escalar ${caso.numero} a N2`} onCerrar={onCerrar}
+    <Modal titulo={`Escalar ${caso.numero} a N2`} onCerrar={onCerrar} onPegar={(l) => setArchivos((x) => [...x, ...l])}
            pie={<><button className="btn" onClick={onCerrar}>Cancelar</button>
              <button className="btn primario" disabled={ocupado || motivo.trim().length < 10} onClick={guardar}>{ocupado ? "Escalando…" : "Escalar a N2"}</button></>}>
       <p style={{ marginTop: 0 }}><b>{caso.cliente.codigo}</b> · {caso.alerta}</p>
@@ -32,29 +49,153 @@ export function Escalar({ caso, onListo, onCerrar }) {
         <Campo etiqueta="Prioridad"><select value={prioridad} onChange={(e) => setPrioridad(e.target.value)}>{PRIORIDADES.map((p) => <option key={p}>{p}</option>)}</select></Campo>
         <Campo etiqueta="¿Qué necesita del N2?" ayuda="mínimo 10 caracteres"><textarea rows={5} maxLength={8000} value={motivo} autoFocus onChange={(e) => setMotivo(e.target.value)}
           placeholder="Qué revisó, qué encontró y qué debe validar el N2" /></Campo>
+        <Campo etiqueta="Solicitud del cliente" ayuda="si aplica: se usa al preparar la respuesta"><textarea rows={2} maxLength={8000} value={solicitud} onChange={(e) => setSolicitud(e.target.value)}
+          placeholder="Lo que pidió o preguntó el cliente" /></Campo>
+        <ElegirArchivos archivos={archivos} setArchivos={setArchivos} disabled={ocupado} />
       </div>
       <MsgError e={error} />
     </Modal>
   );
 }
 
+function ElegirArchivos({ archivos, setArchivos, disabled }) {
+  const ref = useRef(null);
+  return (
+    <div>
+      <input ref={ref} type="file" multiple accept={TIPOS_GESTION} hidden onChange={(e) => { const l = [...e.target.files]; setArchivos((x) => [...x, ...l]); ref.current.value = ""; }} />
+      <div className="acciones"><button type="button" className="btn chico" disabled={disabled} onClick={() => ref.current.click()}>+ Adjuntar archivo</button>
+        <span className="tenue">o pegue una captura con Ctrl+V</span></div>
+      {archivos.map((a, i) => <div key={i} className="adjunto"><span style={{ flex: 1, minWidth: 0 }}>{a.name} <span className="tenue">· {peso(a.size)}</span></span>
+        <button type="button" className="btn chico peligro" disabled={disabled} onClick={() => setArchivos((x) => x.filter((_, k) => k !== i))}>Quitar</button></div>)}
+    </div>
+  );
+}
+
+function Archivo({ e, a, ocupado, hacer, onError }) {
+  const { usuario, puede } = useAuth();
+  const [desc, setDesc] = useState(a.descripcion || "");
+  useEffect(() => setDesc(a.descripcion || ""), [a.descripcion]);
+  const ruta = `/escalamientos/${e.id}/adjuntos/${a.id}`, imagen = a.tipo === "EVIDENCIA";
+  return (
+    <div className="adjunto">
+      {imagen ? <Miniatura casoId={`/api/escalamientos/${e.id}`} a={a} /> : <span className="mini ext">{a.nombre.split(".").pop().toUpperCase()}</span>}
+      <div style={{ flex: 1, minWidth: 0 }}>
+        <button type="button" className="enlace" onClick={() => descargar(`/api/escalamientos/${e.id}`, a).catch(onError)}>{a.nombre}</button>
+        <div className="tenue" style={{ fontSize: 12 }}>{peso(a.tamano)} · {a.subido_por}{a.glpi_documento_id ? " · en GLPI" : ""}{a.tipo === "GESTION" ? " · correo guardado, no va al cliente" : ""}</div>
+        {imagen && <div className="acciones" style={{ marginTop: 4, flexWrap: "nowrap" }}>
+          <input className="descripcion-evidencia" maxLength={300} value={desc} disabled={ocupado} onChange={(x) => setDesc(x.target.value)} placeholder="¿Qué muestra la imagen? (va debajo de ella en el correo)" aria-label="Descripción de la imagen" />
+          {desc.trim() !== (a.descripcion || "") && <button type="button" className="btn chico" disabled={ocupado} onClick={() => hacer(() => api(ruta, { metodo: "PATCH", datos: { descripcion: desc } }))}>Guardar</button>}
+        </div>}
+      </div>
+      {a.tipo !== "GESTION" && <label className="check" style={{ fontSize: 13 }}><input type="checkbox" checked={a.incluir} disabled={ocupado}
+        onChange={(x) => { const incluir = x.target.checked; hacer(() => api(ruta, { metodo: "PATCH", datos: { incluir } })); }} /> Para el cliente</label>}
+      {(a.subido_por_id === usuario.id || puede("casos.revisar")) && <button type="button" className="btn chico peligro" disabled={ocupado}
+        onClick={() => window.confirm(`¿Quitar ${a.nombre}? No se puede recuperar.`) && hacer(() => api(ruta, { metodo: "DELETE" }))}>Quitar</button>}
+    </div>
+  );
+}
+
+function Archivos({ e, ocupado, hacer, onError, titulo = "Archivos y capturas" }) {
+  const ref = useRef(null);
+  return (
+    <>
+      <h3 className="esc-h">{titulo}</h3>
+      <input ref={ref} type="file" multiple accept={TIPOS_GESTION} hidden onChange={(x) => { const l = [...x.target.files]; ref.current.value = ""; if (l.length) hacer(() => subirAdjuntos(`/api/escalamientos/${e.id}`, l)); }} />
+      <div className="acciones" style={{ marginBottom: 6 }}><button type="button" className="btn chico" disabled={ocupado} onClick={() => ref.current.click()}>+ Adjuntar archivo</button>
+        <span className="tenue">{ocupado ? "Procesando…" : "o pegue una captura con Ctrl+V"}</span></div>
+      {e.adjuntos.map((a) => <Archivo key={a.id} e={e} a={a} ocupado={ocupado} hacer={hacer} onError={onError} />)}
+      {e.adjuntos.some((a) => a.tipo !== "GESTION") && <p className="tenue" style={{ margin: "6px 0 0" }}>Son internos: al cliente solo van los marcados «Para el cliente», en su respuesta.</p>}
+    </>
+  );
+}
+
+/** Correo de respuesta: solo texto, sin la plantilla de la alerta. No se envía: se copia o se abre en Outlook. */
+function Respuesta({ e, ocupado, hacer, onError, onMsg }) {
+  const [r, setR] = useState(null);
+  const [texto, setTexto] = useState("");
+  const [confirmo, setConfirmo] = useState(false);
+  const [trabajando, setTrabajando] = useState(false);
+  const poner = (x, conservar) => { setR(x); if (!conservar) setTexto(x.cuerpo); setConfirmo(false); return x; };
+  const editado = useRef(false);
+  editado.current = !!r && texto !== r.cuerpo;
+  // al marcar o cargar archivos se rehace la vista sin perder lo que se está escribiendo
+  useEffect(() => { api(`/escalamientos/${e.id}/respuesta`).then((x) => poner(x, editado.current)).catch(onError); }, [e]);   // eslint-disable-line react-hooks/exhaustive-deps
+  if (!r) return <div className="vacio">Cargando…</div>;
+  const con = async (fn) => { setTrabajando(true); onError(null); onMsg(null); try { await fn(); } catch (x) { onError(x); } setTrabajando(false); };
+  const guardar = async (t = texto) => poner(await api(`/escalamientos/${e.id}/respuesta`, { metodo: "PUT", datos: { texto: t } }));
+  const lista = async () => (r.guardada && !editado.current ? r : guardar());   // lo que se copia o se genera queda guardado
+  const copiar = (que) => con(async () => {
+    const x = await lista();
+    if (x.bloqueos.some((b) => b.startsWith("Falta escribir"))) throw new Error("Escriba primero la respuesta");
+    const ok = que === "html" ? await copiarHtml(x.html, x.texto) : await copiarTexto(que === "asunto" ? x.asunto : x.texto);
+    if (!ok) throw new Error("No se pudo copiar automáticamente; seleccione el texto y cópielo manualmente.");
+    onMsg(que === "html" ? "Respuesta copiada. Péguela al responder el correo del cliente." : "Copiado al portapapeles.");
+  });
+  const outlook = () => con(async () => {
+    const x = await lista();
+    if (x.bloqueos.length || (x.advertencias.length && !(confirmo && x.advertencias.join() === r.advertencias.join()))) return;    // quedan a la vista
+    const p = await fetch(`/api/escalamientos/${e.id}/respuesta.eml?confirmar=${confirmo}`, { method: "POST", headers: { Authorization: `Bearer ${token.get()}` } });
+    if (!p.ok) throw new Error((await p.json().catch(() => null))?.detail || `Error ${p.status}`);
+    const url = URL.createObjectURL(await p.blob()), l = document.createElement("a");
+    l.href = url; l.download = `${e.caso_numero}_${e.cliente.codigo}_respuesta.eml`; l.click();
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+    onMsg("Borrador descargado. Ábralo con Outlook, revíselo y envíelo.");
+    await hacer(() => api(`/escalamientos/${e.id}`));
+  });
+  const parado = ocupado || trabajando;
+  return (
+    <>
+      {r.solicitud && <><h3 className="esc-h">Lo que pidió el cliente</h3><div className="pre esc-motivo">{r.solicitud}</div></>}
+      <h3 className="esc-h">Texto de la respuesta {r.guardada ? <small>· guardado por {r.guardada_por}</small> : <small>· propuesto con la solicitud y la conclusión: revíselo antes de usarlo</small>}</h3>
+      <textarea rows={10} maxLength={20000} value={texto} onChange={(x) => setTexto(x.target.value)} aria-label="Texto de la respuesta al cliente" />
+      <div className="acciones" style={{ margin: "8px 0" }}>
+        <button type="button" className="btn chico" disabled={parado || !texto.trim() || (r.guardada && !editado.current)} onClick={() => con(guardar)}>Guardar texto</button>
+        {(r.guardada || editado.current) && <button type="button" className="btn chico" disabled={parado} onClick={() => window.confirm("¿Descartar el texto y volver al propuesto?") && con(() => guardar(""))}>Volver al propuesto</button>}
+      </div>
+      <Archivos e={e} ocupado={parado} hacer={hacer} onError={onError} titulo="Archivos para la respuesta" />
+      <h3 className="esc-h">Correo</h3>
+      <div className="esc-motivo" style={{ maxHeight: "none" }}>
+        <div><b>Para:</b> {r.para.join("; ") || "—"}</div><div><b>CC:</b> {r.cc.join("; ") || "—"}</div>
+        <div><b>Asunto:</b> {r.asunto}</div>
+        <div><b>Archivos:</b> {r.archivos.map((x) => `${x.nombre} (${x.tipo === "EVIDENCIA" ? "en el texto" : "adjunto"}, ${peso(x.tamano)})`).join("; ") || "ninguno"}</div>
+      </div>
+      {r.bloqueos.map((b) => <div key={b} className="alerta error" style={{ marginTop: 8 }}>{b}</div>)}
+      {r.advertencias.length > 0 && <div className="alerta aviso" style={{ marginTop: 8 }}>{r.advertencias.map((x) => <div key={x}>• {x}</div>)}
+        <label className="check" style={{ marginTop: 8 }}><input type="checkbox" checked={confirmo} onChange={(x) => setConfirmo(x.target.checked)} /> Lo revisé y deseo continuar</label></div>}
+      <div className="acciones" style={{ margin: "10px 0" }}>
+        <button type="button" className="btn primario chico" disabled={parado} onClick={() => copiar("html")}>Copiar para correo</button>
+        <button type="button" className="btn chico" disabled={parado} onClick={() => copiar("asunto")}>Copiar asunto</button>
+        <button type="button" className="btn chico" disabled={parado} onClick={() => copiar("texto")}>Copiar texto plano</button>
+        <button type="button" className="btn chico" disabled={parado || (r.bloqueos.length > 0 && !editado.current) || (r.advertencias.length > 0 && !confirmo)} onClick={outlook}>Generar borrador de Outlook</button>
+      </div>
+      <p className="tenue" style={{ marginTop: 0 }}>No se envía nada desde aquí. Al copiar van las capturas dentro del texto; los archivos adjuntos solo van en el borrador de Outlook.</p>
+      {editado.current ? <p className="tenue">Guarde el texto para ver cómo queda el correo.</p>
+        : <div className="vista-correo" dangerouslySetInnerHTML={{ __html: r.html }} />}
+    </>
+  );
+}
+
 /** Detalle con la conversación y las acciones que corresponden al estado y al rol. */
-export function DetalleEscalamiento({ id, onCambio, onCerrar }) {
+export function DetalleEscalamiento({ id, falla, onCambio, onCerrar }) {
   const { usuario, puede } = useAuth();
   const [e, setE] = useState(null);
   const [glpi, setGlpi] = useState({});
   const [que, setQue] = useState(null);
   const [texto, setTexto] = useState("");
-  const [error, setError] = useState(null);
+  const [error, setError] = useState(falla || null);
   const [ocupado, setOcupado] = useState(false);
+  const [tab, setTab] = useState("detalle");
+  const [msg, setMsg] = useState(null);
   useEffect(() => { api(`/escalamientos/${id}`).then(setE).catch(setError); infoGlpi(api).then(setGlpi); }, [id]);
 
-  const hacer = async (accion, datos) => {
+  const con = async (fn, despues) => {
     setOcupado(true); setError(null);
-    try { const x = await api(`/escalamientos/${id}/${accion}`, { metodo: "POST", datos }); setE(x); setQue(null); setTexto(""); avisar(); onCambio?.(x); }
+    try { const x = await fn(); setE(x); despues?.(); avisar(); onCambio?.(x); }
     catch (err) { setError(err); }
     setOcupado(false);
   };
+  const hacer = (accion, datos) => con(() => api(`/escalamientos/${id}/${accion}`, { metodo: "POST", datos }), () => { setQue(null); setTexto(""); });
+  const pegar = (l) => con(() => subirAdjuntos(`/api/escalamientos/${id}`, l));
   if (!e) return <Modal titulo="Escalamiento" onCerrar={onCerrar}>{error ? <MsgError e={error} /> : <div className="vacio">Cargando…</div>}</Modal>;
 
   const n2 = puede("casos.revisar"), abierto = e.estado !== "RESUELTO", mio = e.atiende_id === usuario.id;
@@ -63,31 +204,42 @@ export function DetalleEscalamiento({ id, onCambio, onCerrar }) {
     devolver: { boton: "Devolver al N1", titulo: "¿Qué información falta?", listo: "Devolver" },
     responder: { boton: "Responder al N2", titulo: "Respuesta para el N2", listo: "Enviar respuesta" },
     comentar: { boton: "Comentar", titulo: "Comentario", listo: "Agregar comentario" },
+    reabrir: { boton: "Reabrir", titulo: "¿Qué respondió el cliente?", ayuda: "vuelve a quedar pendiente para el N2", listo: "Reabrir escalamiento" },
     enlazar: { boton: e.caso_id ? "Cambiar la alerta" : "Enlazar con su alerta", titulo: "Número de la alerta reportada", ayuda: "por ejemplo WX1234", listo: "Enlazar" },
   };
   const ofrecer = [
     n2 && abierto && e.caso_id && "resolver", n2 && ["PENDIENTE", "EN_ATENCION"].includes(e.estado) && "devolver",
-    e.estado === "DEVUELTO" && "responder", abierto && "comentar", (!e.caso_id || (e.origen === "glpi" && n2 && abierto)) && "enlazar"].filter(Boolean);
+    e.estado === "DEVUELTO" && "responder", abierto && "comentar", !abierto && "reabrir", (!e.caso_id || (e.origen === "glpi" && n2 && abierto)) && "enlazar"].filter(Boolean);
   const a = que && ACCIONES[que];
   return (
-    <Modal titulo={`${e.numero} · ${e.caso_numero || "sin alerta enlazada"}`} onCerrar={onCerrar}
+    <Modal titulo={`${e.numero} · ${e.caso_numero || "sin alerta enlazada"}`} onCerrar={onCerrar} onPegar={ocupado ? undefined : pegar}
            pie={<button className="btn" onClick={onCerrar}>Cerrar</button>}>
       <p style={{ marginTop: 0 }}><b>{e.cliente ? e.cliente.codigo : "Sin cliente"}</b> · {e.titulo}</p>
       <div className="acciones" style={{ marginBottom: 10 }}>
         <EstadoEscal v={e.estado} /><Crit v={e.prioridad} />
-        {e.atiende_nombre && <span className="tenue">lo atiende {e.atiende_nombre}</span>}
+        {e.reaperturas > 0 && <span className="badge al-sin" title={`Última vez: ${fechaHora(e.reabierto_en)}`}>Reabierto{e.reaperturas > 1 ? ` ${e.reaperturas} veces` : ""}</span>}
+        {e.atiende_nombre && <span className="tenue">{abierto ? "lo atiende" : "lo atendió"} {e.atiende_nombre}</span>}
         {e.caso_id && <Link className="btn chico" to={`/casos/${e.caso_id}`} onClick={onCerrar}>Abrir {e.caso_numero}</Link>}
         {e.glpi_ticket_id && (glpi.url_web ? <a className="btn chico" href={`${glpi.url_web}${e.glpi_ticket_id}`} target="_blank" rel="noreferrer">Ticket GLPI {e.glpi_ticket_id}</a> : <span className="tenue">Ticket GLPI {e.glpi_ticket_id}</span>)}
         {e.glpi_estado && <span className="tenue">{ESTADOS_GLPI[e.glpi_estado]}</span>}
       </div>
-      <p className="tenue">Lo escaló {e.creador_nombre} el {fechaHora(e.creado_en)} · {e.tomado_en ? `lo tomaron en ${duracion(e.minutos_tomar)}` : `sin tomar hace ${duracion(e.minutos_tomar)}`}
+      <p className="tenue">Lo escaló {e.creador_nombre} el {fechaHora(e.creado_en)} · {e.reabierto_en && "desde que se reabrió: "}{e.tomado_en ? `lo tomaron en ${duracion(e.minutos_tomar)}` : `sin tomar hace ${duracion(e.minutos_tomar)}`}
         {e.resuelto_en && ` · resuelto en ${duracion(e.minutos_total)}`}</p>
       {e.sin_enlace && !e.caso_id && <div className="alerta aviso"><b>Falta enlazarlo:</b> {e.sin_enlace}. Escriba el número de la alerta para asociarlo.</div>}
       {e.glpi_error && <div className="alerta error">GLPI: {e.glpi_error} <button className="btn chico" disabled={ocupado} onClick={() => hacer("glpi")}>Reintentar</button></div>}
 
+      <div className="tabs">
+        <button type="button" className={tab === "detalle" ? "activo" : ""} onClick={() => setTab("detalle")}>Escalamiento</button>
+        {e.caso_id && <button type="button" className={tab === "respuesta" ? "activo" : ""} onClick={() => { setMsg(null); setTab("respuesta"); }}>Respuesta al cliente</button>}
+      </div>
+      {msg && <div className="alerta ok">{msg}</div>}
+      <MsgError e={error} />
+      {tab === "respuesta" ? <Respuesta e={e} ocupado={ocupado} hacer={con} onError={setError} onMsg={setMsg} /> : <>
       <h3 className="esc-h">Qué necesita del N2</h3>
       <div className="pre esc-motivo">{e.motivo}</div>
+      {e.solicitud && <><h3 className="esc-h">Lo que pidió el cliente</h3><div className="pre esc-motivo">{e.solicitud}</div></>}
       {e.conclusion && <><h3 className="esc-h">Conclusión del N2</h3><div className="pre esc-motivo esc-fin">{e.conclusion}</div></>}
+      <Archivos e={e} ocupado={ocupado} hacer={con} onError={setError} />
       <h3 className="esc-h">Conversación</h3>
       {e.notas.map((n) => (
         <div key={n.id} className={`seguimiento esc-nota-${n.tipo}`}>
@@ -95,11 +247,10 @@ export function DetalleEscalamiento({ id, onCambio, onCerrar }) {
           <div className="pre">{n.texto}</div>
         </div>
       ))}
-      <MsgError e={error} />
       {!que && (
         <div className="acciones" style={{ marginTop: 12 }}>
           {n2 && e.estado === "PENDIENTE" && <button className="btn chico primario" disabled={ocupado} onClick={() => hacer("tomar")}>Tomar</button>}
-          {ofrecer.map((k) => <button key={k} className={`btn chico ${(k === "resolver" && mio) || (k === "responder" && !n2) || (k === "enlazar" && !e.caso_id) ? "primario" : ""}`} disabled={ocupado} onClick={() => { setQue(k); setTexto(""); setError(null); }}>{ACCIONES[k].boton}</button>)}
+          {ofrecer.map((k) => <button key={k} className={`btn chico ${(k === "resolver" && mio) || (k === "responder" && !n2) || (k === "enlazar" && !e.caso_id) || k === "reabrir" ? "primario" : ""}`} disabled={ocupado} onClick={() => { setQue(k); setTexto(""); setError(null); }}>{ACCIONES[k].boton}</button>)}
           {n2 && e.estado === "EN_ATENCION" && <button className="btn chico" disabled={ocupado} onClick={() => hacer("liberar")} title="Vuelve a quedar pendiente, por ejemplo al cambiar de turno">Liberar</button>}
         </div>
       )}
@@ -113,6 +264,8 @@ export function DetalleEscalamiento({ id, onCambio, onCerrar }) {
             <button type="button" className="btn chico" onClick={() => setQue(null)}>Cancelar</button></div>
         </form>
       )}
+      {!abierto && !que && <p className="tenue" style={{ margin: "8px 0 0" }}>Con la conclusión puede preparar el correo en «Respuesta al cliente». Si el cliente vuelve a responder, use «Reabrir».</p>}
+      </>}
     </Modal>
   );
 }
@@ -123,6 +276,7 @@ export default function EscalamientosCaso({ caso, onCambio }) {
   const [lista, setLista] = useState(null);
   const [nuevo, setNuevo] = useState(false);
   const [ver, setVer] = useState(null);
+  const [falla, setFalla] = useState(null);   // un archivo que no se aceptó al escalar
   const [error, setError] = useState(null);
   const visible = puede("casos.crear");
   const cargar = useCallback(() => { if (visible) api("/escalamientos", { params: { caso_id: caso.id, vista: "todos" } }).then((r) => setLista(r.items)).catch(setError); }, [caso.id, visible]);
@@ -142,8 +296,8 @@ export default function EscalamientosCaso({ caso, onCambio }) {
       ))}
       {!caso.anulado_en && lista && <button className={`btn chico ${lista.length ? "" : "primario"}`} onClick={() => setNuevo(true)}
         title={abierto ? `Ya hay uno abierto (${abierto.numero}): puede comentar en él` : undefined}>{lista.length ? "Escalar otra vez" : "Escalar a N2"}</button>}
-      {nuevo && <Escalar caso={caso} onCerrar={() => setNuevo(false)} onListo={(e) => { setNuevo(false); cargar(); onCambio?.(`Escalado a N2: ${e.numero}.`); setVer(e.id); }} />}
-      {ver && <DetalleEscalamiento id={ver} onCerrar={() => setVer(null)} onCambio={() => { cargar(); onCambio?.(null); }} />}
+      {nuevo && <Escalar caso={caso} onCerrar={() => setNuevo(false)} onListo={(e, falla) => { setNuevo(false); cargar(); onCambio?.(`Escalado a N2: ${e.numero}.`); setFalla(falla); setVer(e.id); }} />}
+      {ver && <DetalleEscalamiento id={ver} falla={falla} onCerrar={() => { setVer(null); setFalla(null); }} onCambio={() => { cargar(); onCambio?.(null); }} />}
     </div>
   );
 }
