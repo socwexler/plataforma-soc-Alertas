@@ -13,6 +13,7 @@ Reemplaza la bitácora en Excel por una aplicación web con base de datos.
 **Fase 2:**
 - Tickets en GLPI 10 u 11: se crean al registrar el caso con sus evidencias, con reintento, seguimientos, estado según la retroalimentación, solución al cerrar y sincronización del estado.
 - **Alertas por tratar:** los tickets que el SIEM crea en GLPI por correo llegan a una bandeja; al reportarlos se crea el caso con el mismo ticket.
+- **Escalamientos a N2:** el N1 pasa una alerta reportada al N2, ligada a su número y a su cliente, desde la plataforma o desde GLPI.
 - Tablero: casos por analista, criticidad por día, estados, tiempos de reporte y SLA, carga por hora, alertas y clientes.
 - **Pantallas del SOC:** vistas en movimiento para los televisores, con un enlace de solo lectura por pantalla y modo visitas.
 - Migraciones de esquema con Alembic: las actualizaciones no borran datos.
@@ -160,6 +161,26 @@ El SIEM envía un correo al buzón de GLPI y GLPI crea el ticket. **Toda alerta 
 - **Al reportar:** se abre el formulario del caso con el cliente, el título, la criticidad (según la urgencia del ticket: 5 Crítica, 4 Alta, 3 Media, 1–2 Baja) y la hora de llegada a GLPI como hora del evento. El analista la puede corregir con la del SIEM. El contenido del correo del SIEM se ve como texto, sin HTML, con el botón *Usar como log del evento*. Si el título coincide con un caso de uso, se propone su plantilla. Al guardar, el ticket recibe un seguimiento con el número del caso.
 - **SLA:** el de notificación por criticidad, desde la hora del evento hasta el reporte, igual que los demás casos. En la bandeja, el tiempo de espera se pone en rojo al superar el SLA. Si una alerta lo supera sin que nadie la tome, se envía un aviso interno (una vez; `aviso_alerta_sin_tomar`).
 - Digitar en un caso manual el ticket de una alerta pendiente la deja reportada con ese caso. El ticket de un caso que vino de la bandeja no se cambia.
+
+### Escalamientos a N2
+
+Lo que un N1 le pide a un N2 sobre una alerta **ya reportada**. Cada escalamiento (`ESC-0001`) queda ligado al número de la alerta (WX) y, por ella, al cliente. Es interno: no cuenta como caso ni sale en informes, presentaciones o correos del cliente.
+
+| Estado en la plataforma | Estado del ticket en GLPI |
+|---|---|
+| **Pendiente:** ningún N2 lo ha tomado | Nuevo, o En curso si se asigna a un grupo |
+| **En atención:** un N2 lo tomó | En curso (asignado) |
+| **Devuelto al N1:** falta información | En espera |
+| **Resuelto:** con la conclusión del N2 | Resuelto, con la conclusión como solución |
+
+- **Desde la plataforma:** abra la alerta y use **Escalar a N2**. Con la conexión activa se crea también el ticket en la entidad del cliente, con el título `Escalamiento N2 ESC-0001 [WX1234] COD - alerta`.
+- **Desde GLPI:** cree el ticket en la entidad del cliente con el texto configurado y el número de la alerta en el título: `Escalamiento N2 [WX1234] asunto`. La plataforma lo trae cada `GLPI_ESCAL_MINUTOS` minutos o con **Buscar en GLPI**.
+- **Sin enlazar:** si el ticket no trae el número, trae varios, la alerta no existe o es de otro cliente, no se adivina: queda en esa pestaña con el motivo y se enlaza a mano, o se corrige el título en GLPI.
+- **Ida y vuelta:** comentarios, técnico, estado y solución pasan en los dos sentidos. Un técnico de GLPI se reconoce como usuario de la plataforma si tiene el mismo nombre de usuario o el mismo nombre. GLPI asigna como técnico a quien crea el ticket; a esa persona no se la toma como el N2 que lo atiende.
+- **Fallas:** si GLPI no responde, el escalamiento se guarda igual y se reintenta. Un ticket cerrado en GLPI no se reabre desde la plataforma.
+- **Evidencias:** quedan en la alerta; no se copian al ticket del escalamiento.
+- **Quién:** N1 a Administrador crean, comentan, responden y enlazan; tomar, devolver, liberar y resolver es de N2 o superior. El CISO no los ve. El menú muestra al N2 los pendientes y al N1 los suyos devueltos.
+- **Activarlo:** *Configuración → GLPI → Conectar los escalamientos a N2 con GLPI*. Se reconocen por el texto del título o por una categoría propia; se puede indicar el grupo al que se asignan y una entidad aparte, si los clientes entran a GLPI y no deben verlos. Sin la conexión, los escalamientos funcionan solo en la plataforma.
 
 ### Pruebas sin GLPI real
 
@@ -460,6 +481,8 @@ docker compose exec api python -m scripts.migrar_bitacora "/datos/BITACORA_NOC.x
 |---|:-:|:-:|:-:|:-:|:-:|:-:|
 | Ver todos los casos | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | Crear casos; editar y comentar los propios | ✓ | ✓ | ✓ | ✓ | – | ✓ |
+| Escalar alertas a N2, comentar y responder | ✓ | ✓ | ✓ | ✓ | – | ✓ |
+| Tomar, devolver y resolver escalamientos | – | ✓ | ✓ | ✓ | – | ✓ |
 | Consultar la base de conocimiento | ✓ | ✓ | ✓ | ✓ | – | ✓ |
 | Revisar casos de N1; editar, comentar y anular cualquiera | – | ✓ | ✓ | ✓ | – | ✓ |
 | Tablero e inicio; ver y descargar informes | – | ✓ | ✓ | ✓ | ✓ | ✓ |
@@ -503,9 +526,9 @@ Menú *Configuración* (Líder SOC y Administrador). Lo guardado allí reemplaza
 - **SLA de notificación por criticidad** (en *General*): minutos entre la alerta del SIEM y el reporte al cliente. Predeterminado: crítica 35, alta 45, media 120 y baja 240. Se aplica también a los casos ya registrados; los informes finales no cambian. Una criticidad no puede tener un plazo mayor que la siguiente menos grave. El antiguo `SLA_MINUTOS` del `.env` ya no se usa.
 - **General:** duración de la sesión, límites de archivos, fondo del mapa, dirección de la plataforma.
 - **Correo al cliente:** copias fijas, dominio propio, plazo, marca TLP. La alerta sigue siendo un borrador: no se envía.
-- **Avisos internos:** correo SMTP **solo al dominio propio** para casos por revisar (agrupados), devueltos (al analista), fallas de GLPI y alertas de GLPI que superan su SLA sin que nadie las tome. Llevan número, cliente, alerta y criticidad. Si el correo falla, el caso se guarda igual y se reintenta hasta 6 veces; a las 24 horas se descarta.
+- **Avisos internos:** correo SMTP **solo al dominio propio** para casos por revisar (agrupados), devueltos (al analista), fallas de GLPI, alertas de GLPI que superan su SLA sin que nadie las tome y escalamientos a N2 (nuevos, devueltos y resueltos). Llevan número, cliente, alerta y criticidad. Si el correo falla, el caso se guarda igual y se reintenta hasta 6 veces; a las 24 horas se descarta.
 - **SharePoint:** origen de los anexos del informe (carpeta sincronizada o Microsoft Graph) y prueba. La pestaña trae una guía «Cómo activarlo» que marca los pasos ya listos, con la línea del `.env`, la solicitud para TI lista para copiar y lo que el equipo debe hacer cada mes.
-- **GLPI** y **FortiSIEM:** conexión y prueba. En GLPI también se activa la bandeja *Alertas por tratar* y sus criterios. De FortiSIEM solo se prueba; los anexos se cargan por archivo.
+- **GLPI** y **FortiSIEM:** conexión y prueba. En GLPI también se activan la bandeja *Alertas por tratar* y los *Escalamientos a N2*, con sus criterios. De FortiSIEM solo se prueba; los anexos se cargan por archivo.
 - **Asistente de IA:** Gemini (activar, URL, modelo, clave, máximo diario), prueba y medición de uso y aciertos. Ver *Asistente de IA (Gemini)*.
 - **Otras APIs:** registro y prueba de conexiones; usarlas requiere desarrollo.
 - **Pantallas del SOC:** televisores con su enlace. Ver *Pantallas del SOC*.

@@ -53,6 +53,24 @@ CARPETAS_SP: set[str] = set()
 RAIZ_GRAPH = "/v1.0/drives/drive1/root:/"
 
 
+# Escalamientos a N2: seguimientos, soluciones y personas de cada ticket, y usuarios de GLPI (el 7 es el de servicio)
+SEGUIMIENTOS: dict[int, list[dict]] = {}
+SOLUCIONES: dict[int, list[dict]] = {}
+PERSONAS: dict[int, list[dict]] = {}
+GLPI_USUARIOS = {5: {"id": 5, "name": "es.n1", "firstname": "Eva", "realname": "Niño"}, 6: {"id": 6, "name": "es.n2", "firstname": "", "realname": "Dos"},
+                 7: {"id": 7, "name": "soc.api", "firstname": None, "realname": None}, 9: {"id": 9, "name": "externo", "firstname": "Persona", "realname": "Externa"}}
+
+
+def _ahora_glpi() -> str:
+    return datetime.now(timezone(timedelta(hours=-5))).strftime("%Y-%m-%d %H:%M:%S")
+
+
+def _agrega(donde: dict, tid: int, usuario: int, texto: str) -> int:
+    i = 1 + sum(len(x) for x in donde.values())
+    donde.setdefault(tid, []).append({"id": i, "users_id": usuario, "content": texto, "date": _ahora_glpi(), "itemtype": "Ticket", "items_id": tid})
+    return i
+
+
 def _existe_sp(ruta: str) -> bool:
     return ruta in CARPETAS_SP or os.path.isdir(os.path.join(SP, ruta))
 CONTENIDO = ("&lt;p&gt;FortiSIEM: Fuerza bruta en VPN&lt;br&gt;IP origen: 203.0.113.7&lt;/p&gt;"
@@ -326,11 +344,19 @@ class Web(BaseHTTPRequestHandler):
             DOCUMENTOS[i] = {"id": i, **man, "archivo": arch.get_filename(), "tipo": arch.get_content_type(),
                              "tamano": len(arch.get_payload(decode=True))}
             return self._r(201, json.dumps({"id": i, "message": "Document move succeeded."}).encode())
+        if self.path.endswith(("/ITILFollowup", "/ITILSolution")) and ESTADO["glpi"]:
+            e = json.loads(cuerpo)["input"]
+            sol = self.path.endswith("/ITILSolution")
+            i = _agrega(SOLUCIONES if sol else SEGUIMIENTOS, int(e["items_id"]), 7, e["content"])
+            t = PROPIOS.get(int(e["items_id"])) or TICKETS.get(int(e["items_id"]))
+            if sol and t and int(e["items_id"]) != 7001:   # GLPI pasa el ticket a resuelto; el 7001 prueba el caso contrario
+                t["status"] = 5
+            return self._r(201, json.dumps({"id": i, "message": ""}).encode())
         if self.path.endswith("/Ticket") and ESTADO["glpi"]:
             e = json.loads(cuerpo)["input"]
             if ESTADO["varios"]:
                 i = max([8000, *PROPIOS]) + 1
-                PROPIOS[i] = {"id": i, "status": 1, **e}
+                PROPIOS[i] = {"id": i, "users_id_recipient": 7, "date": _ahora_glpi(), "status": 2 if e.get("_groups_id_assign") else 1, **e}
                 if ESTADO["perder"]:
                     ESTADO["perder"] = False
                     return self._r(504, b"<html>gateway timeout</html>")
@@ -419,7 +445,28 @@ class Web(BaseHTTPRequestHandler):
             return self._r(200)
         if p.startswith("/_estado/"):
             _, _, tid, est = p.split("/")
-            TICKETS[int(tid)]["status"] = int(est)
+            (TICKETS.get(int(tid)) or PROPIOS[int(tid)])["status"] = int(est)
+            return self._r(200)
+        if p.startswith("/_glpi_"):   # lo que una persona haría en GLPI: /_glpi_<acción>/<ticket>/<usuario>/<texto>
+            _, accion, tid, usuario, texto = p.split("/", 4)
+            tid, usuario, texto = int(tid), int(usuario), unquote(texto)
+            t = TICKETS.get(tid) or PROPIOS[tid]
+            if accion == "_glpi_seguimiento":
+                _agrega(SEGUIMIENTOS, tid, usuario, texto)
+            elif accion == "_glpi_solucion":
+                _agrega(SOLUCIONES, tid, usuario, texto)
+                t["status"] = 5
+            elif accion == "_glpi_tecnico":
+                PERSONAS.setdefault(tid, []).append({"users_id": usuario, "type": 2})
+                t["status"] = 2
+            elif accion == "_glpi_crea":     # quien lo crea queda de solicitante y de técnico, como en el GLPI real
+                t["users_id_recipient"] = usuario
+                PERSONAS[tid] = [{"users_id": usuario, "type": 1}, {"users_id": usuario, "type": 2}]
+                t["status"] = 2
+            elif accion == "_glpi_titulo":
+                t["name"] = texto
+            elif accion == "_glpi_categoria":
+                t["itilcategories_id"] = int(texto)
             return self._r(200)
         PETICIONES.append({"ruta": p, "auth": h.get("Authorization"), "apikey": h.get("x-apikey"), "app": h.get("App-Token")})
         if p.endswith("/initSession"):
@@ -427,7 +474,7 @@ class Web(BaseHTTPRequestHandler):
                 return self._r(401, b'["ERROR_GLPI_LOGIN","token"]')
             return self._r(200, b'{"session_token": "s"}')
         if p.endswith("/getFullSession"):
-            return self._r(200, b'{"session": {"glpiname": "soc.api", "glpiactive_entity_name": "Raiz"}}')
+            return self._r(200, b'{"session": {"glpiname": "soc.api", "glpiID": 7, "glpiactive_entity_name": "Raiz"}}')
         if urlsplit(p).path.endswith("/Entity"):
             return self._r(200, json.dumps(list(ENTIDADES.values())).encode())
         if p == "/_subidos":
@@ -436,8 +483,22 @@ class Web(BaseHTTPRequestHandler):
             return self._r(200, json.dumps({"propios": PROPIOS, "documentos": DOCUMENTOS, "tickets": TICKETS}).encode())
         if p == "/_entidades":
             return self._r(200, json.dumps(ENTIDADES).encode())
+        partes = urlsplit(p).path.split("/")
+        if len(partes) > 3 and partes[-3] == "Ticket" and partes[-1] in ("Ticket_User", "ITILFollowup", "ITILSolution"):
+            if not ESTADO["glpi"]:
+                return self._r(400, b'["ERROR","falla simulada"]')
+            return self._r(200, json.dumps({"Ticket_User": PERSONAS, "ITILFollowup": SEGUIMIENTOS, "ITILSolution": SOLUCIONES}[partes[-1]].get(int(partes[-2]), [])).encode())
+        if len(partes) > 2 and partes[-2] == "User":
+            u = GLPI_USUARIOS.get(int(partes[-1]))
+            return self._r(200, json.dumps(u).encode()) if u else self._r(404, b'["ERROR_ITEM_NOT_FOUND",""]')
         if urlsplit(p).path.endswith("/search/Ticket"):
             q = parse_qs(urlsplit(p).query)
+            campo, valor = q.get("criteria[2][field]", [""])[0], q.get("criteria[2][value]", [""])[0]
+            if q.get("criteria[1][field]") == ["15"] and (campo == "7" or (campo == "1" and valor.startswith("Escalamiento"))) and "criteria[3][field]" not in q:
+                todos = {**TICKETS, **PROPIOS}
+                filas = [{"2": i} for i, t in todos.items() if t["status"] not in (5, 6)
+                         and (valor.lower() in t.get("name", "").lower() if campo == "1" else str(t.get("itilcategories_id") or 0) == valor)]
+                return self._r(200, json.dumps({"totalcount": len(filas), "count": len(filas), **({"data": filas} if filas else {})}).encode())
             if q.get("criteria[0][field]") == ["1"]:      # por el título: los que creó la plataforma
                 filas = [{"1": t["name"], "2": i} for i, t in PROPIOS.items() if q["criteria[0][value]"][0] in t.get("name", "")]
                 return self._r(200, json.dumps({"totalcount": len(filas), "count": len(filas), **({"data": filas} if filas else {})}).encode())

@@ -11,14 +11,14 @@ from .config import settings
 from .db import SessionLocal, engine
 from .models import Consecutivo, Tactica, Usuario
 from .normalizacion import TACTICAS
-from . import alertas, avisos, bitacora, configuracion as cfg, glpi
-from .routers import alertas as alertas_api, auth, bitacora as bitacora_api, calidad, casos, casos_uso, clientes, configuracion, externo, glpi_api, ia as ia_api, importaciones, informes, pantallas, tablero, usuarios
+from . import alertas, avisos, bitacora, configuracion as cfg, escalamientos, glpi
+from .routers import alertas as alertas_api, auth, bitacora as bitacora_api, calidad, casos, casos_uso, clientes, configuracion, escalamientos as escal_api, externo, glpi_api, ia as ia_api, importaciones, informes, pantallas, tablero, usuarios
 from .security import hash_password
 
 log = logging.getLogger("uvicorn.error")
 
 app = FastAPI(title="Plataforma SOC/NOC Wexler", docs_url="/api/docs", openapi_url="/api/openapi.json")
-for r in (alertas_api, auth, bitacora_api, usuarios, clientes, casos_uso, casos, calidad, importaciones, glpi_api, tablero, informes, configuracion, externo, ia_api, pantallas):
+for r in (alertas_api, escal_api, auth, bitacora_api, usuarios, clientes, casos_uso, casos, calidad, importaciones, glpi_api, tablero, informes, configuracion, externo, ia_api, pantallas):
     app.include_router(r.router)
 
 
@@ -65,6 +65,7 @@ def _startup():
         cfg.cargar(db)
     glpi.iniciar_sincronizacion_periodica(_parar)
     alertas.iniciar(_parar)
+    escalamientos.iniciar(_parar)
     avisos.iniciar(_parar)
     bitacora.iniciar(_parar)
 

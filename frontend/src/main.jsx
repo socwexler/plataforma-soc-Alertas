@@ -18,6 +18,7 @@ import Tablero from "./pages/Tablero";
 import Sla from "./pages/Sla";
 import Calidad from "./pages/Calidad";
 import Alertas from "./pages/Alertas";
+import Escalamientos from "./pages/Escalamientos";
 import Informes from "./pages/Informes";
 import InformeEditor from "./pages/InformeEditor";
 import Presentacion from "./pages/Presentacion";
@@ -37,6 +38,7 @@ function Rutas() {
         {puede("tablero.ver") && <Route path="sla" element={<Sla />} />}
         {(puede("calidad.ver") || puede("casos.crear")) && <Route path="calidad" element={<Calidad />} />}
         <Route path="alertas" element={<Alertas />} />
+        <Route path="escalamientos" element={<Escalamientos />} />
         <Route path="casos" element={<Casos />} />
         {puede("casos.crear") && <Route path="casos/nuevo" element={<CasoForm />} />}
         <Route path="casos/:id" element={<CasoDetalle />} />

@@ -343,6 +343,7 @@ class Adjunto(Base):
 
 
 ESTADOS_ALERTA = ("POR_REPORTAR", "EN_GESTION", "REPORTADA", "CERRADA_GLPI")
+ESTADOS_ESCAL = ("PENDIENTE", "EN_ATENCION", "DEVUELTO", "RESUELTO")
 
 
 class Alerta(Base):
@@ -385,6 +386,70 @@ class Alerta(Base):
     @property
     def sla_minutos(self) -> int:
         return settings.sla_objetivos.get(self.criticidad or "Media", settings.sla_media)
+
+
+class Escalamiento(Base):
+    """Lo que el N1 pasa al N2 sobre una alerta reportada (WX). Interno: no es un caso y no cuenta como tal en ninguna cifra."""
+    __tablename__ = "escalamientos"
+    __table_args__ = (
+        CheckConstraint(_in("estado", ESTADOS_ESCAL), name="ck_escal_estado"),
+        CheckConstraint(_in("prioridad", CRITICIDADES), name="ck_escal_prioridad"),
+        CheckConstraint("origen IN ('app', 'glpi')", name="ck_escal_origen"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    numero: Mapped[str] = mapped_column(String(20), unique=True)   # ESC-0001
+    # Vacío solo si llegó de GLPI sin un número de alerta que sirva: `sin_enlace` dice por qué
+    caso_id: Mapped[int | None] = mapped_column(ForeignKey("casos.id"), index=True)
+    cliente_id: Mapped[int | None] = mapped_column(ForeignKey("clientes.id"))   # de la entidad de GLPI, mientras no haya alerta
+    sin_enlace: Mapped[str | None] = mapped_column(Text)
+    titulo: Mapped[str] = mapped_column(Text)
+    motivo: Mapped[str] = mapped_column(Text)
+    prioridad: Mapped[str] = mapped_column(String(10))
+    estado: Mapped[str] = mapped_column(String(12), index=True)
+    origen: Mapped[str] = mapped_column(String(5))
+    creador_id: Mapped[int | None] = mapped_column(ForeignKey("usuarios.id"))
+    creador_nombre: Mapped[str] = mapped_column(String(120))
+    atiende_id: Mapped[int | None] = mapped_column(ForeignKey("usuarios.id"))
+    atiende_nombre: Mapped[str | None] = mapped_column(String(120))
+    tomado_en: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    resuelto_en: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    conclusion: Mapped[str | None] = mapped_column(Text)
+    glpi_ticket_id: Mapped[int | None] = mapped_column(Integer, unique=True)
+    glpi_entidad_id: Mapped[int | None] = mapped_column(Integer)
+    # Última lectura del ticket: de GLPI solo se aplica lo que cambió desde ella
+    glpi_estado: Mapped[int | None] = mapped_column(Integer)
+    glpi_tecnico: Mapped[str | None] = mapped_column(String(120))
+    glpi_error: Mapped[str | None] = mapped_column(Text)
+    creado_en: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+    caso: Mapped[Caso | None] = relationship()
+    cliente_entidad: Mapped[Cliente | None] = relationship(foreign_keys=[cliente_id])
+    notas: Mapped[list["EscalamientoNota"]] = relationship(order_by="EscalamientoNota.creado_en, EscalamientoNota.id", cascade="all, delete-orphan")
+
+    @property
+    def cliente(self) -> Cliente | None:
+        return self.caso.cliente if self.caso else self.cliente_entidad
+
+    @property
+    def caso_numero(self) -> str | None:
+        return self.caso.numero if self.caso else None
+
+
+class EscalamientoNota(Base):
+    """Conversación entre el N1 y el N2 y cambios de estado. Los seguimientos de GLPI llevan su número para no repetirlos."""
+    __tablename__ = "escalamiento_notas"
+    __table_args__ = (UniqueConstraint("escalamiento_id", "glpi_seguimiento_id", name="uq_escal_nota_glpi"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    escalamiento_id: Mapped[int] = mapped_column(ForeignKey("escalamientos.id", ondelete="CASCADE"), index=True)
+    autor_id: Mapped[int | None] = mapped_column(ForeignKey("usuarios.id"))
+    autor_nombre: Mapped[str] = mapped_column(String(120))
+    tipo: Mapped[str] = mapped_column(String(12))   # estado | comentario | devuelto | respuesta | conclusion | glpi
+    texto: Mapped[str] = mapped_column(Text)
+    por_publicar: Mapped[bool] = mapped_column(Boolean, default=False)   # falta llevarla al ticket
+    glpi_seguimiento_id: Mapped[int | None] = mapped_column(Integer)
+    creado_en: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
 class Importacion(Base):

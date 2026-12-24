@@ -18,7 +18,7 @@ from openpyxl import load_workbook
 from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session, selectinload
 
-from .models import Adjunto, Caso, CasoUso, Cliente, Consecutivo, Evaluacion, Seguimiento, Usuario
+from .models import Adjunto, Caso, CasoUso, Cliente, Consecutivo, Escalamiento, Evaluacion, Seguimiento, Usuario
 from .normalizacion import clave, criticidad, estado, tactica_id, texto
 
 MODOS = ("solo_nuevos", "actualizar", "reemplazar")
@@ -407,6 +407,11 @@ def cargar_casos(db: Session, ws, servicio_defecto: str, clientes, analistas, mo
         if con_archivos:
             raise ErrorImportacion(f"No se puede reemplazar: {con_archivos} caso(s) importados tienen evidencias o adjuntos y se "
                                    "perderían. Use el modo 'Nuevos y actualizar importados'")
+        escalados = db.scalar(select(func.count(func.distinct(Escalamiento.caso_id))).join(Caso, Caso.id == Escalamiento.caso_id)
+                              .where(Caso.origen == "migracion"))
+        if escalados:
+            raise ErrorImportacion(f"No se puede reemplazar: {escalados} caso(s) importados tienen escalamientos a N2 y se "
+                                   "perdería el enlace. Use «Solo agregar nuevos» o «Actualizar»")
         anulados = db.scalar(select(func.count()).select_from(Caso).where(Caso.origen == "migracion", Caso.anulado_en.is_not(None)))
         if anulados:
             raise ErrorImportacion(f"No se puede reemplazar: {anulados} caso(s) importados están anulados y volverían a contar. "

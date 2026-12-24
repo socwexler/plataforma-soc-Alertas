@@ -357,6 +357,19 @@ button.logo-mini:hover { border-color: var(--acento); }
 .al-EN_GESTION { background: var(--rev-bg); color: var(--rev-tx); border-color: var(--rev-bd); }
 .al-REPORTADA { background: var(--ok-bg); color: var(--ok-tx); border-color: var(--ok-bd); }
 .al-CERRADA_GLPI, .al-sin { background: var(--gris-bg); color: var(--gris-tx); border-color: var(--gris-bd); }
+.esc-PENDIENTE { background: var(--aviso-bg); color: var(--aviso-tx); border-color: var(--aviso-bd); }
+.esc-EN_ATENCION { background: var(--rev-bg); color: var(--rev-tx); border-color: var(--rev-bd); }
+.esc-DEVUELTO { background: var(--gris-bg); color: var(--gris-tx); border-color: var(--gris-bd); }
+.esc-RESUELTO { background: var(--ok-bg); color: var(--ok-tx); border-color: var(--ok-bd); }
+.esc-h { font-size: 13px; margin: 16px 0 6px; color: var(--tenue); font-weight: 600; }
+.esc-motivo { border: 1px solid var(--borde); border-radius: 12px; padding: 12px 14px; max-height: 260px; overflow: auto; }
+.esc-fin { border-color: var(--ok-bd); background: var(--ok-bg); }
+.esc-item { display: block; width: 100%; text-align: left; background: none; border: 1px solid var(--borde); border-radius: 12px; padding: 9px 12px; margin-bottom: 8px; color: inherit; font: inherit; cursor: pointer; }
+.esc-item:hover, .esc-item:focus-visible { border-color: var(--acento); }
+.esc-item small { display: block; margin-top: 3px; }
+.seguimiento.tipo-escalamiento, .seguimiento.esc-nota-devuelto { border-color: #eda100; }
+.seguimiento.esc-nota-respuesta, .seguimiento.esc-nota-glpi { border-color: #2a78d6; }
+.seguimiento.esc-nota-conclusion { border-color: #1f9d63; }
 .al-vencida { color: var(--alta-tx); font-weight: 700; }
 .al-riesgo { color: var(--aviso-tx); font-weight: 600; }
 .contenido-ticket { background: var(--log-bg); color: var(--log-tx); border-radius: 12px; padding: 14px; max-height: 340px; overflow: auto;

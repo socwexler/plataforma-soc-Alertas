@@ -10,7 +10,7 @@ from .. import adjuntos, correo, imagenes, zabbix
 from ..auditoria import aplicar, eliminar, registrar
 from ..db import get_db
 from ..config import settings
-from ..models import Caso, Cliente, DocumentoContrato, Informe, Usuario
+from ..models import Caso, Cliente, DocumentoContrato, Escalamiento, Informe, Usuario
 from ..schemas import (ClienteIn, ClienteOut, ContratoIn, ContratoOut, CorreosIn, DocumentoContratoOut, EstadoIn, PortalesZabbixIn,
                        TipoDocContrato)
 from ..security import requiere, tiene, usuario_actual
@@ -35,8 +35,9 @@ def listar(solo_activos: bool = False, db: Session = Depends(get_db), yo: Usuari
 def _usos(db: Session, cid: int | None = None) -> dict[int, str]:
     partes: dict[int, list[str]] = {}
     for col, uno, varios in ((Caso.cliente_id, "caso", "casos"), (Informe.cliente_id, "informe", "informes"),
-                             (DocumentoContrato.cliente_id, "documento de contrato", "documentos de contrato")):
-        q = select(col, func.count()).group_by(col)
+                             (DocumentoContrato.cliente_id, "documento de contrato", "documentos de contrato"),
+                             (Escalamiento.cliente_id, "escalamiento", "escalamientos")):
+        q = select(col, func.count()).where(col.is_not(None)).group_by(col)
         for i, n in db.execute(q.where(col == cid) if cid else q):
             partes.setdefault(i, []).append(f"{n} {uno if n == 1 else varios}")
     return {i: ", ".join(p) for i, p in partes.items()}

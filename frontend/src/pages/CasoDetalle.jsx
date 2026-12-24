@@ -5,6 +5,7 @@ import { useAuth } from "../auth";
 import Adjuntos, { descargar, enviarEstado, peso } from "../components/Adjuntos";
 import CambioEstado from "../components/CambioEstado";
 import { AlertaAvatar } from "../components/Avatar";
+import EscalamientosCaso from "../components/Escalamiento";
 import Evaluacion from "../components/Evaluacion";
 import { Confirmar, Crit, Dato, Estado, MsgError } from "../components/Ui";
 import { copiarHtml, copiarTexto, duracion, ESTADOS, ESTADOS_GLPI, fechaHora, infoGlpi } from "../util";
@@ -213,6 +214,7 @@ const CREADO = "Caso registrado correctamente.";
 
         <div>
           <Evaluacion caso={c} onCambio={(x, texto) => { setC(x); setMsg(texto); setError(null); window.dispatchEvent(new Event("revision-cambio")); }} />
+          <EscalamientosCaso caso={c} onCambio={(texto) => { if (texto) setMsg(texto); cargar(); }} />
           {glpi.activo && (
             <div className="panel">
               <h2>GLPI</h2>
@@ -251,7 +253,7 @@ const CREADO = "Caso registrado correctamente.";
             {c.seguimientos.length === 0 && <p className="tenue">Sin comentarios.</p>}
             {c.seguimientos.map((s) => (
               <div key={s.id} className={`seguimiento tipo-${s.tipo}`}>
-                <div className="meta">{s.autor_nombre} · {fechaHora(s.creado_en)}{s.tipo === "cliente" && " · respuesta del cliente"}{s.tipo === "glpi" && " · GLPI"}{s.tipo === "revision" && " · revisión"}{s.tipo === "correo" && " · correo"}{s.tipo === "adjunto" && " · archivos"}{s.tipo === "anulacion" && " · anulación"}{s.tipo === "ia" && " · asistente de IA"}</div>
+                <div className="meta">{s.autor_nombre} · {fechaHora(s.creado_en)}{s.tipo === "cliente" && " · respuesta del cliente"}{s.tipo === "glpi" && " · GLPI"}{s.tipo === "escalamiento" && " · escalamiento a N2"}{s.tipo === "revision" && " · revisión"}{s.tipo === "correo" && " · correo"}{s.tipo === "adjunto" && " · archivos"}{s.tipo === "anulacion" && " · anulación"}{s.tipo === "ia" && " · asistente de IA"}</div>
                 <div className="pre">{s.comentario}</div>
                 {c.adjuntos.filter((a) => a.seguimiento_id === s.id).map((a) => (
                   <div key={a.id}><button className="enlace" onClick={() => descargar(c.id, a).catch(setError)}>{a.nombre}</button> <span className="tenue">{peso(a.tamano)}</span></div>

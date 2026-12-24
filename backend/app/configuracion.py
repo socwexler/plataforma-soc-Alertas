@@ -68,6 +68,7 @@ GRUPOS: dict[str, dict] = {
         C("avisos_agrupar_min", "Agrupar los casos por revisar cada (minutos)", "entero", min=0, max=240),
         C("aviso_devuelto", "Avisar al analista cuando le devuelven un caso o le dejan comentarios de calidad", "si_no", ayuda="Al correo del usuario. Si no tiene, solo se avisa del caso devuelto, a los destinatarios y sin la observación"),
         C("aviso_glpi", "Avisar si falla GLPI", "si_no"),
+        C("aviso_escalamientos", "Avisar cuando llega un escalamiento a N2 y cuando el N2 lo devuelve o lo resuelve", "si_no", ayuda="El de llegada, a los destinatarios; los otros, al correo de quien lo escaló"),
         C("aviso_alerta_sin_tomar", "Avisar si una alerta de GLPI supera su SLA sin que nadie la tome", "si_no"),
     ]},
     "glpi": {"titulo": "GLPI", "url": ("glpi_url",), "campos": [
@@ -92,6 +93,12 @@ GRUPOS: dict[str, dict] = {
         C("glpi_alertas_texto", "Alertas: texto en el título", "texto", opcional=True, ayuda="p. ej. FortiSIEM"),
         C("glpi_alertas_minutos", "Alertas: buscar cada (minutos)", "entero", min=1, max=60),
         C("glpi_alertas_dias", "Alertas: traer tickets de los últimos (días)", "entero", min=1, max=30),
+        C("glpi_escal_activo", "Conectar los escalamientos a N2 con GLPI", "si_no", ayuda="Crea un ticket por cada escalamiento y trae los que el N1 cree en GLPI; se reconocen por el texto o por la categoría"),
+        C("glpi_escal_texto", "Escalamientos: texto en el título", "texto", opcional=True, ayuda="los que se crean en GLPI deben llevarlo, con el número de la alerta: «Escalamiento N2 [WX1234] …»"),
+        C("glpi_escal_categoria_id", "Escalamientos: ID de la categoría ITIL", "entero", opcional=True, min=1, max=10**9),
+        C("glpi_escal_grupo_id", "Escalamientos: ID del grupo al que se asignan", "entero", opcional=True, min=1, max=10**9, ayuda="p. ej. el grupo N2 de GLPI"),
+        C("glpi_escal_entidad_id", "Escalamientos: ID de una entidad aparte", "entero", opcional=True, min=1, max=10**9, ayuda="si los clientes entran a GLPI, para que no los vean; vacío = la entidad del cliente"),
+        C("glpi_escal_minutos", "Escalamientos: buscar cada (minutos)", "entero", min=1, max=60),
     ]},
     "fortisiem": {"titulo": "FortiSIEM", "url": ("fortisiem_url",), "campos": [
         C("fortisiem_url", "URL del supervisor", "url", opcional=True, ayuda="por ejemplo https://fortisiem.empresa.com"),
@@ -353,6 +360,14 @@ def guardar(db: Session, yo: Usuario, grupo: str, datos: dict, borrar: list[str]
     if grupo == "glpi" and actual("glpi_alertas_activo") in (True, "true") and not any(
             actual(k) for k in ("glpi_alertas_origen_id", "glpi_alertas_categoria_id", "glpi_alertas_texto")):
         raise ErrorConfig("Para traer las alertas del SIEM indique al menos un criterio: origen, categoría o texto del título")
+    if grupo == "glpi" and actual("glpi_escal_activo") in (True, "true"):
+        texto = str(actual("glpi_escal_texto") or "").strip()
+        if not (texto or actual("glpi_escal_categoria_id")):
+            raise ErrorConfig("Para conectar los escalamientos a N2 indique el texto del título o la categoría")
+        if texto and len(texto) < 4:
+            raise ErrorConfig("El texto de los escalamientos es muy corto: reconocería otros tickets")
+        if actual("glpi_escal_categoria_id") and str(actual("glpi_escal_categoria_id")) in (str(actual("glpi_alertas_categoria_id")), str(actual("glpi_categoria_id"))):
+            raise ErrorConfig("Los escalamientos necesitan una categoría distinta de la de las alertas y la de los casos")
     if grupo == "sharepoint" and actual("sharepoint_modo") == "graph":
         secreto = secretos.get("sharepoint_secreto") or (settings.sharepoint_secreto if "sharepoint_secreto" not in borrar else None)
         if not (actual("sharepoint_sitio") and actual("sharepoint_tenant") and actual("sharepoint_cliente_id") and secreto):

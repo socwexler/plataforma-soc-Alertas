@@ -20,7 +20,7 @@ from . import avisos
 from .config import settings
 from .db import SessionLocal
 from .glpi import ClienteGLPI, ErrorGLPI
-from .models import Alerta, Caso, Cliente, Seguimiento, Usuario
+from .models import Alerta, Caso, Cliente, Escalamiento, Seguimiento, Usuario
 
 log = logging.getLogger("uvicorn.error")
 
@@ -157,6 +157,7 @@ def traer(db: Session) -> dict:
 
 
 def _traer(db: Session) -> dict:
+    from . import escalamientos   # aquí: ese módulo importa este
     ahora = datetime.now(timezone.utc)
     mapa = _clientes(db)
     nuevas = cerradas = 0
@@ -166,8 +167,11 @@ def _traer(db: Session) -> dict:
         conocidos = set(db.scalars(select(Alerta.glpi_ticket_id).where(Alerta.glpi_ticket_id.in_(ids)))) if ids else set()
         # los tickets que ya tienen caso (creados por la plataforma o digitados) no son alertas por tratar
         con_caso = set(db.scalars(select(Caso.glpi_ticket_id).where(Caso.glpi_ticket_id.in_(ids)))) if ids else set()
+        con_caso |= set(db.scalars(select(Escalamiento.glpi_ticket_id).where(Escalamiento.glpi_ticket_id.in_(ids)))) if ids else set()
         for tid in [x for x in ids if x not in conocidos and x not in con_caso][:MAX_POR_VEZ]:
             t = g._req("GET", f"/Ticket/{tid}") or {}
+            if escalamientos.es_escalamiento(t.get("name"), t.get("itilcategories_id")):
+                continue
             estado = _entero(t.get("status"), 1)
             if estado in (5, 6):
                 continue

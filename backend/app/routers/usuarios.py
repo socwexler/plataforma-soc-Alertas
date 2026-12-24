@@ -4,7 +4,7 @@ from sqlalchemy.orm import Session
 
 from ..auditoria import aplicar, eliminar, registrar
 from ..db import get_db
-from ..models import Auditoria, Caso, Importacion, Seguimiento, Usuario
+from ..models import Auditoria, Caso, Escalamiento, EscalamientoNota, Importacion, Seguimiento, Usuario
 from ..schemas import EstadoIn, UsuarioIn, UsuarioMini, UsuarioOut
 from ..security import hash_password, requiere, tiene, usuario_actual
 
@@ -15,7 +15,9 @@ def _usos(db: Session, uid: int | None = None) -> dict[int, str]:
     """Historial de cada usuario: con él no se puede eliminar, solo deshabilitar."""
     partes: dict[int, list[str]] = {}
     for col, uno, varios in ((Caso.analista_id, "caso", "casos"), (Seguimiento.autor_id, "seguimiento", "seguimientos"),
-                             (Importacion.usuario_id, "importación", "importaciones")):
+                             (Importacion.usuario_id, "importación", "importaciones"),
+                             (Escalamiento.creador_id, "escalamiento", "escalamientos"), (Escalamiento.atiende_id, "escalamiento atendido", "escalamientos atendidos"),
+                             (EscalamientoNota.autor_id, "nota de escalamiento", "notas de escalamiento")):
         q = select(col, func.count()).where(col.is_not(None)).group_by(col)
         for i, n in db.execute(q.where(col == uid) if uid else q):
             partes.setdefault(i, []).append(f"{n} {uno if n == 1 else varios}")

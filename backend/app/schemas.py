@@ -409,5 +409,69 @@ class AlertaOut(ORM):
     minutos: int | None = None      # en espera (pendientes) o hasta el reporte (reportadas)
 
 
+class EscalamientoIn(BaseModel):
+    caso_id: int
+    motivo: str = Field(min_length=10, max_length=8000)
+    prioridad: Criticidad | None = None    # vacía: la criticidad de la alerta
+
+    @field_validator("motivo", mode="before")
+    @classmethod
+    def _limpio(cls, v):
+        return v.strip() if isinstance(v, str) else v
+
+
+class TextoIn(BaseModel):
+    texto: str = Field(min_length=3, max_length=8000)
+
+    @field_validator("texto", mode="before")
+    @classmethod
+    def _limpio(cls, v):
+        return v.strip() if isinstance(v, str) else v
+
+
+class EnlaceIn(BaseModel):
+    numero: str = Field(min_length=3, max_length=30)
+
+
+class EscalamientoOut(ORM):
+    id: int
+    numero: str
+    caso_id: int | None
+    caso_numero: str | None
+    cliente: ClienteMini | None
+    sin_enlace: str | None
+    titulo: str
+    prioridad: str
+    estado: Literal["PENDIENTE", "EN_ATENCION", "DEVUELTO", "RESUELTO"]
+    origen: str
+    creador_id: int | None
+    creador_nombre: str
+    atiende_id: int | None
+    atiende_nombre: str | None
+    creado_en: datetime
+    tomado_en: datetime | None
+    resuelto_en: datetime | None
+    glpi_ticket_id: int | None
+    glpi_estado: int | None
+    glpi_error: str | None
+    minutos_tomar: int = 0      # hasta que un N2 lo tomó (o lo que lleva esperando)
+    minutos_total: int = 0      # hasta que se resolvió (o lo que lleva abierto)
+
+
+class EscalamientoNotaOut(ORM):
+    id: int
+    autor_nombre: str
+    tipo: str
+    texto: str
+    por_publicar: bool
+    creado_en: datetime
+
+
+class EscalamientoDetalle(EscalamientoOut):
+    motivo: str
+    conclusion: str | None
+    notas: list[EscalamientoNotaOut]
+
+
 class AlertaDetalle(AlertaOut):
     contenido: str | None

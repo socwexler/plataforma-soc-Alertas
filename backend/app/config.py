@@ -44,6 +44,13 @@ class Settings(BaseSettings):
     glpi_alertas_texto: str | None = None          # texto que lleva el título de esos tickets
     glpi_alertas_minutos: int = 2                  # cada cuánto se buscan tickets nuevos
     glpi_alertas_dias: int = 3                     # antigüedad máxima de los tickets que se traen
+    # Escalamientos de N1 a N2 (escalamientos.py): tickets de GLPI con ese texto en el título o esa categoría
+    glpi_escal_activo: bool = False
+    glpi_escal_texto: str | None = "Escalamiento N2"
+    glpi_escal_categoria_id: int | None = None
+    glpi_escal_grupo_id: int | None = None         # grupo de GLPI al que se asignan
+    glpi_escal_entidad_id: int | None = None       # entidad aparte (si los clientes entran a GLPI); vacío = la del cliente
+    glpi_escal_minutos: int = 2
 
     # Correo de notificación al cliente
     correo_cc: str = "soc@wexler.com.co"                 # copia fija en todos los correos
@@ -75,6 +82,7 @@ class Settings(BaseSettings):
     avisos_agrupar_min: int = 15
     aviso_devuelto: bool = True
     aviso_glpi: bool = True
+    aviso_escalamientos: bool = True          # llega un escalamiento a N2, o el N2 lo devuelve o lo resuelve
     aviso_alerta_sin_tomar: bool = True       # una alerta de GLPI supera su SLA sin que nadie la tome
 
     # FortiSIEM (por ahora solo se prueba la conexión; los anexos se cargan por archivo)

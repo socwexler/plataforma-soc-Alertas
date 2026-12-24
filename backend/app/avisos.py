@@ -80,6 +80,28 @@ def falla_glpi(db: Session, texto: str, c: Caso | None = None):
         _encolar(db, "glpi", f"Falla de GLPI{': ' + c.numero if c else ''}", (_linea(c) + "\n\n" if c else "") + f"Error: {texto[:400]}")
 
 
+def _linea_escal(e) -> str:
+    enlace = f"\n  {settings.url_plataforma}/escalamientos?ver={e.id}" if settings.url_plataforma else ""
+    return f"{e.numero} · {e.caso_numero or 'sin alerta enlazada'} · {e.cliente.codigo if e.cliente else 'sin cliente'} · prioridad {e.prioridad}{enlace}"
+
+
+def escalamiento_nuevo(db: Session, e):
+    if settings.aviso_escalamientos:
+        _encolar(db, "escalamiento", f"Escalamiento a N2: {e.numero}", f"{_linea_escal(e)}\n\nLo escaló {e.creador_nombre}.")
+
+
+def escalamiento_cambio(db: Session, e, que: str):
+    """Devuelto o resuelto: solo a quien lo escaló y sin el texto del N2 (se lee en la plataforma)."""
+    if settings.aviso_escalamientos and e.creador_id:
+        u = db.get(Usuario, e.creador_id)
+        try:
+            para = _propios(u.email if u else None)
+        except correo.ErrorCorreo:
+            para = []
+        if para:
+            _encolar(db, "escalamiento", f"{e.numero} {que}", f"{_linea_escal(e)}\n\nEl N2 lo dio por {que}. Consulte la respuesta en la plataforma.", para)
+
+
 def alerta_sin_tomar(db: Session, a, minutos: int):
     """Alerta de GLPI que superó su SLA sin que nadie la tome (una sola vez por alerta)."""
     if settings.aviso_alerta_sin_tomar:

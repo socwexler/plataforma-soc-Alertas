@@ -15,7 +15,7 @@ from .. import adjuntos, alertas, avisos, correo, glpi, sla
 from ..notificacion import construir_notificacion
 from ..auditoria import registrar
 from ..informes.periodos import etiqueta, ultimos
-from ..models import VIGENTE, Adjunto, Alerta, Caso, CasoUso, Cliente, Consecutivo, Evaluacion, Informe, Seguimiento, Usuario
+from ..models import VIGENTE, Adjunto, Alerta, Caso, CasoUso, Cliente, Consecutivo, Escalamiento, Evaluacion, Informe, Seguimiento, Usuario
 from ..schemas import AdjuntoIn, CasoIn, CasoListaOut, CasoOut, Estado, MotivoIn, PaginaCasos, RevisionIn, SeguimientoIn, SeguimientoOut
 from ..security import requiere, tiene, usuario_actual
 
@@ -143,6 +143,10 @@ def pendientes(db: Session = Depends(get_db), yo: Usuario = Depends(usuario_actu
                                        Evaluacion.vista_en.is_(None))),
         "alertas": db.scalar(select(func.count()).select_from(Alerta).where(Alerta.estado == "POR_REPORTAR"))
         if tiene(yo, "casos.crear") else 0,
+        # al N2 o superior, los que nadie ha tomado; al N1, los que le devolvieron
+        "escalamientos": db.scalar(select(func.count()).select_from(Escalamiento).where(
+            Escalamiento.estado == "PENDIENTE" if tiene(yo, "casos.revisar")
+            else (Escalamiento.estado == "DEVUELTO") & (Escalamiento.creador_id == yo.id))) if tiene(yo, "casos.crear") else 0,
     }
 
 

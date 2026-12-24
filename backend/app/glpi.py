@@ -87,7 +87,7 @@ class ClienteGLPI:
         return {"usuario": s.get("glpiname"), "entidad_activa": s.get("glpiactive_entity_name")}
 
     def crear_ticket(self, nombre: str, contenido: str, entidad_id: int, criticidad: str | None,
-                     fecha: datetime | None = None) -> int:
+                     fecha: datetime | None = None, extra: dict | None = None) -> int:
         entrada = {
             "name": nombre[:250],
             "content": contenido,
@@ -102,6 +102,7 @@ class ClienteGLPI:
             entrada["requesttypes_id"] = settings.glpi_origen_id
         if fecha:   # fecha de apertura, en la hora del servidor de GLPI (la de Colombia)
             entrada["date"] = fecha.astimezone(ZoneInfo(settings.zona_horaria)).strftime("%Y-%m-%d %H:%M:%S")
+        entrada.update(extra or {})
         r = self._req("POST", "/Ticket", json=self._entrada(entrada))
         if not isinstance(r, dict) or not r.get("id"):
             raise ErrorGLPI(f"GLPI no devolvió el número del ticket: {r}")
