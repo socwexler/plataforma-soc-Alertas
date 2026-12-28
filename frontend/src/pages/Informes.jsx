@@ -47,6 +47,7 @@ export default function Informes() {
     <>
       <div className="cabecera">
         <div><h1>Informes mensuales</h1><p>Informe ejecutivo en Word y PDF (plantilla corporativa) y presentación web exportable a PDF, calculados desde la bitácora y los anexos del SIEM de cada cliente.</p></div>
+        {puede("gerencial.ver") && <a className="btn" href="/gerencial" target="_blank" rel="noreferrer" title="Resumen de toda la operación para la jefatura. Solo Líder y Administrador">Presentación gerencial</a>}
       </div>
       <MsgError e={error} />
 

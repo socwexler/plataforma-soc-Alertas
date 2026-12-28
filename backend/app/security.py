@@ -19,7 +19,8 @@ _ANALISTA = {"casos.crear", "kb.ver"}
 # calidad.ver: resultados de todos los analistas (Gestión de calidad); un N1 ve solo los suyos y el CISO, ninguno.
 _REVISOR = _ANALISTA | {"casos.revisar", "calidad.ver", "tablero.ver", "informes.ver", "informes.editar", "kb.editar", "casos.anular",
                         "clientes.editar", "contratos.ver"}
-_LIDER = _REVISOR | {"informes.cerrar", "clientes.admin", "importar", "usuarios.admin", "kb.eliminar", "config.admin"}
+# gerencial.ver: presentación para la jefatura del área, con todos los clientes y el SLA (pedido del usuario, 2026-12-28)
+_LIDER = _REVISOR | {"gerencial.ver", "informes.cerrar", "clientes.admin", "importar", "usuarios.admin", "kb.eliminar", "config.admin"}
 PERMISOS: dict[str, frozenset[str]] = {
     "N1": frozenset(_ANALISTA),
     "N2": frozenset(_REVISOR),

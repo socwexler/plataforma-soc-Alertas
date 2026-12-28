@@ -45,6 +45,7 @@ prueba e2e_roles
 prueba e2e_calidad "$(w "$D/b.xlsx")"            # evaluación de los casos del N1: quién la ve y resultados por analista
 prueba e2e_contratos                             # contrato del cliente: fechas, PMO y documentos
 prueba e2e_correo "$(w "$D/sal")"
+prueba e2e_gerencial "$(w "$D/plataforma-soc/frontend/src/gerencial/calculo.js")"   # presentación para la jefatura: permisos y cifras iguales al tablero
 # simuladores de GLPI, FortiSIEM y correo en la red de la copia; no salen a Internet
 docker run -d --rm --name soc-prueba-sim --network soc-prueba_default --network-alias sim -v "$(w "$P/simuladores.py"):/s.py:ro" -v "$(w "$D/plataforma-soc/datos/sharepoint"):/sp:ro" soc-prueba-api python -u //s.py >/dev/null && sleep 3
 MSYS_NO_PATHCONV=1 prueba e2e_config

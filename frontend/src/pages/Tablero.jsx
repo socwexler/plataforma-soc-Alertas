@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { api } from "../api";
+import { useAuth } from "../auth";
 import { BarraCelda, BarrasH, COLOR_CRIT, Columnas, Leyenda, SERIE } from "../components/Graficos";
 import { Campo, Crit, MsgError } from "../components/Ui";
 import { duracion, ESTADOS, ESTADOS_GLPI, fechaHora, infoGlpi, isoCol, num } from "../util";
@@ -30,6 +31,7 @@ function Kpi({ etiqueta, valor, sub }) {
 }
 
 export default function Tablero() {
+  const { puede } = useAuth();
   const nav = useNavigate();
   const R = useMemo(rangos, []);
   const [f, setF] = useState({ desde: R["30 días"][0], hasta: R["30 días"][1], cliente_id: "", servicio: "", analista_id: "" });
@@ -67,6 +69,7 @@ export default function Tablero() {
     <>
       <div className="cabecera">
         <div><h1>Tablero</h1><p>Casos reportados por analista, estados, tiempos de reporte y tickets GLPI.</p></div>
+        {puede("gerencial.ver") && <a className="btn" href="/gerencial" target="_blank" rel="noreferrer" title="Resumen de toda la operación para la jefatura. Solo Líder y Administrador">Presentación gerencial</a>}
       </div>
 
       <div className="panel">

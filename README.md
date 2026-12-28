@@ -259,6 +259,20 @@ Menú **SLA por analista** (los mismos roles que el tablero). Con los filtros de
 
 Al hacer clic en un analista, estado, alerta o cliente se abre la lista de casos ya filtrada.
 
+## Presentación gerencial (interna)
+
+Resumen de toda la operación para la jefatura de Ciberseguridad. Se abre con el botón **Presentación gerencial** de *Tablero* o de *Informes*, en una pestaña nueva. **Solo Líder SOC y Administrador** (`gerencial.ver`); a los demás roles el servidor les responde 403.
+
+Ocho diapositivas: portada, resumen, evolución, SLA, clientes, amenazas, equipo y puntos de atención. El título de cada una es la conclusión y se calcula con los datos.
+
+- **Periodo:** mes, trimestre o año. Abre en el último mes cerrado. Si el periodo está en curso se compara con los mismos días del anterior, y si no hay datos completos del anterior, no se compara.
+- **Filtros:** por cliente y, si hay casos de los dos, por SOC o NOC.
+- **Detalle con un clic:** un mes de la evolución, un cliente, una alerta (en qué clientes ocurre y cómo ha variado) o un punto de atención, que lleva a su diapositiva. En *Equipo* se ve la semana hora por hora, por carga o por incumplimiento del SLA.
+- **Teclas:** ← → o espacio, 1 a 8, `T` fondo claro u oscuro, `F` pantalla completa. **PDF** abre la impresión del navegador (elegir *Guardar como PDF*): sale una página por diapositiva, con el periodo, los filtros y el fondo que se ven.
+- **Puntos de atención:** hasta seis, comparando con el periodo anterior y entre clientes; no usa metas que nadie haya definido. Con menos de 20 casos no concluye.
+- Las cifras son las del tablero (mismos casos vigentes, misma fecha y mismo SLA). No lleva nombres de analistas, análisis, IP ni números de caso.
+- **Es interna:** lleva nombres de clientes y el SLA. Para el cliente están las presentaciones del informe mensual.
+
 ## Pantallas del SOC (televisores)
 
 Vistas a pantalla completa que rotan solas y se actualizan cada 15 segundos. Se administran en *Configuración → Pantallas del SOC* (Líder SOC y Administrador).
@@ -493,6 +507,7 @@ docker compose exec api python -m scripts.migrar_bitacora "/datos/BITACORA_NOC.x
 | Editar clientes (datos, correos, logo); modificar el contrato y sus documentos | – | ✓ | ✓ | ✓ | – | ✓ |
 | Ver el contrato, el PMO y sus documentos | – | ✓ | ✓ | ✓ | ✓ | ✓ |
 | Cerrar o eliminar informes; eliminar casos de uso; crear, deshabilitar o eliminar clientes; código, GLPI y SharePoint del cliente; importar; usuarios; configuración | – | – | – | ✓ | – | ✓ |
+| Presentación gerencial (toda la operación, con SLA) | – | – | – | ✓ | – | ✓ |
 | Administrar administradores; enviar a GLPI todos los casos sin ticket | – | – | – | – | – | ✓ |
 
 - Los permisos se definen en `backend/app/security.py` (`PERMISOS`) y se validan en el servidor; el menú solo los refleja.

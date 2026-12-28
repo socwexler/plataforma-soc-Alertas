@@ -1,4 +1,4 @@
-import React from "react";
+import React, { Suspense, lazy } from "react";
 import { createRoot } from "react-dom/client";
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import { AuthProvider, useAuth } from "./auth";
@@ -25,6 +25,8 @@ import Presentacion from "./pages/Presentacion";
 import { NoEncontrada } from "./components/Avatar";
 import "./styles.css";
 
+const Gerencial = lazy(() => import("./gerencial/Gerencial"));   // aparte: solo la descarga quien la abre
+
 function Rutas() {
   const { usuario, cargando, puede } = useAuth();
   if (cargando) return <div className="vacio">Cargando…</div>;
@@ -32,6 +34,7 @@ function Rutas() {
   return (
     <Routes>
       {puede("informes.ver") && <Route path="informes/:id/presentacion" element={<Presentacion />} />}
+      {puede("gerencial.ver") && <Route path="gerencial" element={<Suspense fallback={<div className="vacio">Cargando…</div>}><Gerencial /></Suspense>} />}
       <Route element={<Layout />}>
         <Route index element={puede("tablero.ver") ? <Inicio /> : <Navigate to={puede("casos.crear") ? "/casos/nuevo" : "/casos"} replace />} />
         {puede("tablero.ver") && <Route path="tablero" element={<Tablero />} />}
