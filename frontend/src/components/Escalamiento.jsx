@@ -66,10 +66,30 @@ function Destino({ destinos, personas, desde, valor, onCambio, sugerido }) {
   );
 }
 
-/** Formulario para escalar una alerta ya reportada. */
+const DEL_CLIENTE = "Solicitud del cliente";
+const solListo = (s) => s.tipo && (s.cliente_id || s.tipo !== DEL_CLIENTE);
+/** Qué es y de qué cliente, cuando no viene de una alerta reportada. */
+function DatosSolicitud({ tipos, valor, onCambio, clienteFijo }) {
+  const [clientes, setClientes] = useState([]);
+  useEffect(() => { api("/clientes", { params: { solo_activos: true } }).then(setClientes).catch(() => {}); }, []);
+  return (
+    <div className="grid g2">
+      <Campo etiqueta="Tipo de solicitud"><select value={valor.tipo} onChange={(x) => onCambio({ ...valor, tipo: x.target.value })}>
+        <option value="">Elija…</option>{tipos.map((t) => <option key={t}>{t}</option>)}</select></Campo>
+      <Campo etiqueta="Cliente" ayuda={clienteFijo ? "ya tiene ticket en su entidad de GLPI" : valor.tipo === DEL_CLIENTE ? "obligatorio" : "vacío si es interna"}>
+        <select value={valor.cliente_id} disabled={clienteFijo} onChange={(x) => onCambio({ ...valor, cliente_id: x.target.value })}>
+          <option value="">{valor.tipo === DEL_CLIENTE ? "Elija…" : "Interna, sin cliente"}</option>
+          {clientes.map((c) => <option key={c.id} value={c.id}>{c.codigo} - {c.nombre}</option>)}</select></Campo>
+    </div>
+  );
+}
+
+/** Formulario para escalar una alerta ya reportada o, sin `caso`, otra solicitud. */
 export function Escalar({ caso, onListo, onCerrar }) {
   const [pase, setPase] = useState(PASE);
-  const [prioridad, setPrioridad] = useState(caso.criticidad || "Media");
+  const [sol, setSol] = useState({ tipo: "", cliente_id: "" });
+  const [asunto, setAsunto] = useState("");
+  const [prioridad, setPrioridad] = useState(caso?.criticidad || "Media");
   const [motivo, setMotivo] = useState("");
   const [solicitud, setSolicitud] = useState("");
   const [archivos, setArchivos] = useState([]);
@@ -80,25 +100,30 @@ export function Escalar({ caso, onListo, onCerrar }) {
   const guardar = async () => {
     setOcupado(true); setError(null);
     let e;
-    try { e = await api("/escalamientos", { metodo: "POST", datos: { caso_id: caso.id, ...paseDatos(pase), prioridad, motivo, solicitud: solicitud || null } }); }
+    try { e = await api("/escalamientos", { metodo: "POST", datos: { ...(caso ? { caso_id: caso.id } : { tipo: sol.tipo, cliente_id: Number(sol.cliente_id) || null, asunto }),
+      ...paseDatos(pase), prioridad, motivo, solicitud: ((caso || sol.cliente_id) && solicitud) || null } }); }
     catch (err) { setError(err); setOcupado(false); return; }
     let falla = null;
     if (archivos.length) await subirAdjuntos(`/api/escalamientos/${e.id}`, archivos).catch((err) => { falla = err; });
     avisar(); onListo(e, falla);
   };
   return (
-    <Modal titulo={`Escalar ${caso.numero}`} onCerrar={onCerrar} onPegar={(l) => setArchivos((x) => [...x, ...l])}
+    <Modal titulo={caso ? `Escalar ${caso.numero}` : "Escalar una solicitud"} onCerrar={onCerrar} onPegar={(l) => setArchivos((x) => [...x, ...l])}
            pie={<><button className="btn" onClick={onCerrar}>Cancelar</button>
-             <button className="btn primario" disabled={ocupado || !paseListo(pase) || motivo.trim().length < 10} onClick={guardar}>{ocupado ? "Escalando…" : `Escalar${pase.nivel ? ` a ${NIVELES[pase.nivel]}` : ""}`}</button></>}>
-      <p style={{ marginTop: 0 }}><b>{caso.cliente.codigo}</b> · {caso.alerta}</p>
-      <p className="tenue">Es interno: el cliente no lo ve y no cuenta como otro caso. Quien lo recibe abre la alerta desde el escalamiento, con su análisis y sus evidencias.</p>
+             <button className="btn primario" disabled={ocupado || !paseListo(pase) || motivo.trim().length < 10 || (!caso && (!solListo(sol) || asunto.trim().length < 5))} onClick={guardar}>{ocupado ? "Escalando…" : `Escalar${pase.nivel ? ` a ${NIVELES[pase.nivel]}` : ""}`}</button></>}>
+      {caso ? <>
+        <p style={{ marginTop: 0 }}><b>{caso.cliente.codigo}</b> · {caso.alerta}</p>
+        <p className="tenue">Es interno: el cliente no lo ve y no cuenta como otro caso. Quien lo recibe abre la alerta desde el escalamiento, con su análisis y sus evidencias.</p>
+      </> : <p className="tenue" style={{ marginTop: 0 }}>Para lo que no viene de una alerta reportada. Es interno y no cuenta como caso. Si ya tiene número WX, <Link to="/casos" onClick={onCerrar}>escálela desde el caso</Link>: así queda en su seguimiento.</p>}
       <div className="grid">
-        {m && <Destino destinos={m.destinos} personas={m.personas} desde={m.nivel} valor={pase} onCambio={setPase} sugerido={caso.analista?.id} />}
+        {!caso && m && <DatosSolicitud tipos={m.tipos} valor={sol} onCambio={setSol} />}
+        {!caso && <Campo etiqueta="Asunto" ayuda={sol.cliente_id ? "es también el asunto de la respuesta al cliente" : undefined}><input value={asunto} maxLength={300} onChange={(e) => setAsunto(e.target.value)} placeholder="Ej.: El conector del firewall no envía registros" /></Campo>}
+        {m && <Destino destinos={m.destinos} personas={m.personas} desde={m.nivel} valor={pase} onCambio={setPase} sugerido={caso?.analista?.id} />}
         <Campo etiqueta="Prioridad"><select value={prioridad} onChange={(e) => setPrioridad(e.target.value)}>{PRIORIDADES.map((p) => <option key={p}>{p}</option>)}</select></Campo>
         <Campo etiqueta="¿Qué necesita?" ayuda="mínimo 10 caracteres"><textarea rows={5} maxLength={8000} value={motivo} onChange={(e) => setMotivo(e.target.value)}
           placeholder="Qué revisó, qué encontró y qué deben validar" /></Campo>
-        <Campo etiqueta="Solicitud del cliente" ayuda="si aplica: se usa al preparar la respuesta"><textarea rows={2} maxLength={8000} value={solicitud} onChange={(e) => setSolicitud(e.target.value)}
-          placeholder="Lo que pidió o preguntó el cliente" /></Campo>
+        {(caso || sol.cliente_id) && <Campo etiqueta="Lo que pidió el cliente" ayuda="si aplica: se usa al preparar la respuesta"><textarea rows={2} maxLength={8000} value={solicitud} onChange={(e) => setSolicitud(e.target.value)}
+          placeholder="Lo que pidió o preguntó, como lo escribió" /></Campo>}
         <ElegirArchivos archivos={archivos} setArchivos={setArchivos} disabled={ocupado} />
       </div>
       <MsgError e={error} />
@@ -135,7 +160,7 @@ function Archivo({ e, a, ocupado, hacer, onError }) {
           {desc.trim() !== (a.descripcion || "") && <button type="button" className="btn chico" disabled={ocupado} onClick={() => hacer(() => api(ruta, { metodo: "PATCH", datos: { descripcion: desc } }))}>Guardar</button>}
         </div>}
       </div>
-      {a.tipo !== "GESTION" && <label className="check" style={{ fontSize: 13 }}><input type="checkbox" checked={a.incluir} disabled={ocupado || !puede("casos.crear")}
+      {a.tipo !== "GESTION" && e.cliente && <label className="check" style={{ fontSize: 13 }}><input type="checkbox" checked={a.incluir} disabled={ocupado || !puede("casos.crear")}
         onChange={(x) => { const incluir = x.target.checked; hacer(() => api(ruta, { metodo: "PATCH", datos: { incluir } })); }} /> Para el cliente</label>}
       {(a.subido_por_id === usuario.id || puede("casos.revisar")) && <button type="button" className="btn chico peligro" disabled={ocupado}
         onClick={() => window.confirm(`¿Quitar ${a.nombre}? No se puede recuperar.`) && hacer(() => api(ruta, { metodo: "DELETE" }))}>Quitar</button>}
@@ -152,7 +177,7 @@ function Archivos({ e, ocupado, hacer, onError, titulo = "Archivos y capturas" }
       <div className="acciones" style={{ marginBottom: 6 }}><button type="button" className="btn chico" disabled={ocupado} onClick={() => ref.current.click()}>+ Adjuntar archivo</button>
         <span className="tenue">{ocupado ? "Procesando…" : "o pegue una captura con Ctrl+V"}</span></div>
       {e.adjuntos.map((a) => <Archivo key={a.id} e={e} a={a} ocupado={ocupado} hacer={hacer} onError={onError} />)}
-      {e.adjuntos.some((a) => a.tipo !== "GESTION") && <p className="tenue" style={{ margin: "6px 0 0" }}>Son internos: al cliente solo van los marcados «Para el cliente», en su respuesta.</p>}
+      {e.cliente && e.adjuntos.some((a) => a.tipo !== "GESTION") && <p className="tenue" style={{ margin: "6px 0 0" }}>Son internos: al cliente solo van los marcados «Para el cliente», en su respuesta.</p>}
     </>
   );
 }
@@ -185,7 +210,7 @@ function Respuesta({ e, ocupado, hacer, onError, onMsg }) {
     const p = await fetch(`/api/escalamientos/${e.id}/respuesta.eml?confirmar=${confirmo}`, { method: "POST", headers: { Authorization: `Bearer ${token.get()}` } });
     if (!p.ok) throw new Error((await p.json().catch(() => null))?.detail || `Error ${p.status}`);
     const url = URL.createObjectURL(await p.blob()), l = document.createElement("a");
-    l.href = url; l.download = `${e.caso_numero}_${e.cliente.codigo}_respuesta.eml`; l.click();
+    l.href = url; l.download = `${e.caso_numero || e.numero}_${e.cliente.codigo}_respuesta.eml`; l.click();
     setTimeout(() => URL.revokeObjectURL(url), 60000);
     onMsg("Borrador descargado. Ábralo con Outlook, revíselo y envíelo.");
     await hacer(() => api(`/escalamientos/${e.id}`));
@@ -250,6 +275,7 @@ export function DetalleEscalamiento({ id, falla, onCambio, onCerrar }) {
   const [ocupado, setOcupado] = useState(false);
   const [tab, setTab] = useState("detalle");
   const [pase, setPase] = useState(PASE);
+  const [sol, setSol] = useState({ tipo: "", cliente_id: "" });
   const m = useMatriz(setError);
   const [msg, setMsg] = useState(null);
   // al abrirlo queda leído lo que pasó: se actualizan el contador del menú y la lista
@@ -275,25 +301,27 @@ export function DetalleEscalamiento({ id, falla, onCambio, onCerrar }) {
   const abierto = e.estado !== "RESUELTO", mio = e.atiende_id === usuario.id, fabrica = e.nivel === "FABRICA", analista = puede("casos.crear");
   const falta = e.escala_nombre === e.creador_nombre ? e.creador_nombre : `${e.escala_nombre} (${nombreNivel(e.escala_nivel)})`;
   const ACCIONES = {
-    resolver: { boton: "Resolver", titulo: "Conclusión", ayuda: "queda en el seguimiento de la alerta", listo: "Resolver escalamiento" },
+    resolver: { boton: "Resolver", titulo: "Conclusión", ayuda: e.caso_id ? "queda en el seguimiento de la alerta" : undefined, listo: "Resolver escalamiento" },
     escalar: { boton: "Escalar", titulo: "¿Qué necesita?", ayuda: "mínimo 10 caracteres", listo: `Escalar${pase.nivel ? ` a ${NIVELES[pase.nivel]}` : ""}` },
     fabrica: { boton: "Registrar respuesta de la fábrica", titulo: "¿Qué respondió la fábrica?", ayuda: "vuelve a Especialistas, a su nombre", listo: "Registrar respuesta" },
     numero: { boton: e.fabrica_caso ? "Cambiar número del caso" : "Agregar número del caso", titulo: `Número del caso con ${e.fabrica || "la fábrica"}`, listo: "Guardar" },
     devolver: { boton: "Pedir información", titulo: "¿Qué información falta?", ayuda: `se la pide a ${falta}; el escalamiento sigue en ${NIVELES[e.nivel]}`, listo: "Pedir información" },
     responder: { boton: "Responder", titulo: `Respuesta para ${e.atiende_nombre || NIVELES[e.nivel]}`, listo: "Enviar respuesta" },
     comentar: { boton: "Comentar", titulo: "Comentario", listo: "Agregar comentario" },
-    reabrir: { boton: "Reabrir", titulo: "¿Qué respondió el cliente?", ayuda: `vuelve a quedar pendiente en ${fabrica ? "Especialistas" : NIVELES[e.nivel]}`, listo: "Reabrir escalamiento" },
+    reabrir: { boton: "Reabrir", titulo: e.cliente ? "¿Qué respondió el cliente?" : "¿Por qué se reabre?", ayuda: `vuelve a quedar pendiente en ${fabrica ? "Especialistas" : NIVELES[e.nivel]}`, listo: "Reabrir escalamiento" },
     enlazar: { boton: e.caso_id ? "Cambiar la alerta" : "Enlazar con su alerta", titulo: "Número de la alerta reportada", ayuda: "por ejemplo WX1234", listo: "Enlazar" },
+    solicitud: { boton: e.tipo ? "Corregir tipo o cliente" : "Es otra solicitud", listo: "Guardar" },
   };
   const ofrecer = [
-    e.gestiona && abierto && fabrica && "fabrica", e.gestiona && abierto && e.caso_id && "resolver", !fabrica && e.destinos.length > 0 && "escalar", e.gestiona && abierto && fabrica && "numero",
+    e.gestiona && abierto && fabrica && "fabrica", e.gestiona && abierto && (e.caso_id || e.tipo) && "resolver", !fabrica && e.destinos.length > 0 && "escalar", e.gestiona && abierto && fabrica && "numero",
     e.gestiona && !fabrica && e.escala_id !== usuario.id && ["PENDIENTE", "EN_ATENCION"].includes(e.estado) && "devolver",
-    e.estado === "DEVUELTO" && "responder", abierto && "comentar", !abierto && analista && "reabrir", (!e.caso_id || (e.origen === "glpi" && puede("casos.revisar") && abierto)) && "enlazar"].filter(Boolean);
+    e.estado === "DEVUELTO" && "responder", abierto && "comentar", !abierto && analista && "reabrir", (e.tipo ? abierto : !e.caso_id || (e.origen === "glpi" && puede("casos.revisar") && abierto)) && "enlazar",
+    abierto && !e.caso_id && (!e.tipo || e.gestiona || e.creador_id === usuario.id) && "solicitud"].filter(Boolean);
   const a = que && ACCIONES[que];
   return (
-    <Modal titulo={`${e.numero} · ${e.caso_numero || "sin alerta enlazada"}`} onCerrar={onCerrar} onPegar={ocupado ? undefined : pegar}
+    <Modal titulo={`${e.numero} · ${e.caso_numero || e.tipo || "sin alerta enlazada"}`} onCerrar={onCerrar} onPegar={ocupado ? undefined : pegar}
            pie={<button className="btn" onClick={onCerrar}>Cerrar</button>}>
-      <p style={{ marginTop: 0 }}><b>{e.cliente ? e.cliente.codigo : "Sin cliente"}</b> · {e.titulo}</p>
+      <p style={{ marginTop: 0 }}><b>{e.cliente ? e.cliente.codigo : e.tipo ? "Interna" : "Sin cliente"}</b> · {e.titulo}</p>
       <div className="acciones" style={{ marginBottom: 10 }}>
         <Nivel v={e.nivel} /><EstadoEscal v={e.estado} nivel={e.nivel} /><Crit v={e.prioridad} />
         {e.reaperturas > 0 && <span className="badge al-sin" title={`Última vez: ${fechaHora(e.reabierto_en)}`}>Reabierto{e.reaperturas > 1 ? ` ${e.reaperturas} veces` : ""}</span>}
@@ -309,16 +337,16 @@ export function DetalleEscalamiento({ id, falla, onCambio, onCerrar }) {
       {e.fabrica && <p style={{ margin: "0 0 10px" }}><b>Fábrica:</b> {e.fabrica} · {e.fabrica_caso ? `caso ${e.fabrica_caso}` : <span className="tenue">sin número de caso</span>}</p>}
       {abierto && !e.gestiona && e.estado !== "DEVUELTO" && <p className="tenue">Lo tiene {NIVELES[e.nivel]}. Usted puede comentar y adjuntar archivos.</p>}
       {e.estado === "DEVUELTO" && <div className="alerta aviso">Falta información: la debe entregar {falta} con «Responder».</div>}
-      {e.sin_enlace && !e.caso_id && <div className="alerta aviso"><b>Falta enlazarlo:</b> {e.sin_enlace}. Escriba el número de la alerta para asociarlo.</div>}
+      {e.sin_enlace && !e.caso_id && <div className="alerta aviso"><b>Falta enlazarlo:</b> {e.sin_enlace}. Escriba el número de la alerta o, si no viene de una, use «Es otra solicitud».</div>}
       {e.glpi_error && <div className="alerta error">GLPI: {e.glpi_error} <button className="btn chico" disabled={ocupado} onClick={() => hacer("glpi")}>Reintentar</button></div>}
 
       <div className="tabs">
         <button type="button" className={tab === "detalle" ? "activo" : ""} onClick={() => setTab("detalle")}>Escalamiento</button>
-        {e.caso_id && analista && <button type="button" className={tab === "respuesta" ? "activo" : ""} onClick={() => { setMsg(null); setTab("respuesta"); }}>Respuesta al cliente</button>}
+        {(e.caso_id || e.tipo) && e.cliente && analista && <button type="button" className={tab === "respuesta" ? "activo" : ""} onClick={() => { setMsg(null); setTab("respuesta"); }}>Respuesta al cliente</button>}
       </div>
       {msg && <div className="alerta ok">{msg}</div>}
       <MsgError e={error} />
-      {tab === "respuesta" ? <Respuesta e={e} ocupado={ocupado} hacer={con} onError={setError} onMsg={setMsg} /> : <>
+      {tab === "respuesta" && e.cliente ? <Respuesta e={e} ocupado={ocupado} hacer={con} onError={setError} onMsg={setMsg} /> : <>
       <h3 className="esc-h">Qué se necesita</h3>
       <div className="pre esc-motivo">{e.motivo}</div>
       {e.solicitud && <><h3 className="esc-h">Lo que pidió el cliente</h3><div className="pre esc-motivo">{e.solicitud}</div></>}
@@ -327,31 +355,31 @@ export function DetalleEscalamiento({ id, falla, onCambio, onCerrar }) {
       <h3 className="esc-h">Conversación</h3>
       {e.notas.map((n) => (
         <div key={n.id} className={`seguimiento esc-nota-${n.tipo}`}>
-          <div className="meta">{n.autor_nombre} · {fechaHora(n.creado_en)}{n.tipo === "escalado" ? ` · de ${nombreNivel(n.de)} a ${nombreNivel(n.a)}` : NOTAS[n.tipo] && ` · ${NOTAS[n.tipo]}`}{n.por_publicar && " · sin publicar en GLPI"}</div>
+          <div className="meta">{n.autor_nombre} · {fechaHora(n.creado_en)}{n.tipo === "escalado" ? ` · de ${nombreNivel(n.de)} a ${nombreNivel(n.a)}` : NOTAS[n.tipo] && ` · ${n.tipo === "reabierto" && !e.cliente ? "reabierto" : NOTAS[n.tipo]}`}{n.por_publicar && (e.cliente || e.glpi_ticket_id) && " · sin publicar en GLPI"}</div>
           <div className="pre">{n.texto}</div>
         </div>
       ))}
       {!que && (
         <div className="acciones" style={{ marginTop: 12 }}>
           {e.gestiona && e.estado === "PENDIENTE" && <button className="btn chico primario" disabled={ocupado} onClick={() => hacer("tomar")}>Tomar</button>}
-          {ofrecer.map((k) => <button key={k} className={`btn chico ${(k === "resolver" && mio) || (k === "responder" && !e.gestiona) || k === "fabrica" || (k === "enlazar" && !e.caso_id) || k === "reabrir" ? "primario" : ""}`} disabled={ocupado} onClick={() => { setQue(k); setTexto(k === "numero" ? e.fabrica_caso || "" : ""); setPase(PASE); setError(null); }}>{ACCIONES[k].boton}</button>)}
+          {ofrecer.map((k) => <button key={k} className={`btn chico ${(k === "resolver" && mio) || (k === "responder" && !e.gestiona) || k === "fabrica" || (k === "enlazar" && !e.caso_id) || k === "reabrir" ? "primario" : ""}`} disabled={ocupado} onClick={() => { setQue(k); setTexto(k === "numero" ? e.fabrica_caso || "" : ""); setPase(PASE); setSol({ tipo: e.tipo || "", cliente_id: String(e.cliente?.id || "") }); setError(null); }}>{ACCIONES[k].boton}</button>)}
           {e.gestiona && !fabrica && e.estado === "EN_ATENCION" && <button className="btn chico" disabled={ocupado} onClick={() => hacer("liberar")} title="Vuelve a quedar pendiente, por ejemplo al cambiar de turno">Liberar</button>}
         </div>
       )}
       {a && (
         <form className="grid" style={{ marginTop: 12 }} onSubmit={(ev) => { ev.preventDefault();
-          hacer(que === "numero" ? "fabrica" : que, que === "enlazar" ? { numero: texto } : que === "numero" ? { caso: texto } : que === "escalar" ? { ...paseDatos(pase), motivo: texto } : { texto }); }}>
+          hacer(que === "numero" ? "fabrica" : que, que === "solicitud" ? { tipo: sol.tipo, cliente_id: Number(sol.cliente_id) || null } : que === "enlazar" ? { numero: texto } : que === "numero" ? { caso: texto } : que === "escalar" ? { ...paseDatos(pase), motivo: texto } : { texto }); }}>
           {que === "escalar" && (m ? <Destino destinos={e.destinos} personas={m.personas} desde={e.nivel} valor={pase} onCambio={setPase} sugerido={e.creador_id} /> : <div className="vacio">Cargando…</div>)}
-          <Campo etiqueta={a.titulo} ayuda={a.ayuda}>
+          {que === "solicitud" ? m && <DatosSolicitud tipos={m.tipos} valor={sol} onCambio={setSol} clienteFijo={!!e.glpi_ticket_id && !!e.cliente} /> : <Campo etiqueta={a.titulo} ayuda={a.ayuda}>
             {que === "enlazar" ? <input value={texto} autoFocus maxLength={30} onChange={(ev) => setTexto(ev.target.value)} placeholder="WX1234" />
               : que === "numero" ? <input value={texto} autoFocus maxLength={80} onChange={(ev) => setTexto(ev.target.value)} />
               : <textarea rows={4} value={texto} autoFocus={que !== "escalar"} maxLength={8000} onChange={(ev) => setTexto(ev.target.value)} />}
-          </Campo>
-          <div className="acciones"><button className="btn primario chico" disabled={ocupado || texto.trim().length < (que === "escalar" ? 10 : que === "numero" ? 1 : 3) || (que === "escalar" && !paseListo(pase))}>{ocupado ? "Guardando…" : a.listo}</button>
+          </Campo>}
+          <div className="acciones"><button className="btn primario chico" disabled={ocupado || (que === "solicitud" ? !solListo(sol) : texto.trim().length < (que === "escalar" ? 10 : que === "numero" ? 1 : 3)) || (que === "escalar" && !paseListo(pase))}>{ocupado ? "Guardando…" : a.listo}</button>
             <button type="button" className="btn chico" onClick={() => setQue(null)}>Cancelar</button></div>
         </form>
       )}
-      {!abierto && !que && analista && <p className="tenue" style={{ margin: "8px 0 0" }}>Con la conclusión puede preparar el correo en «Respuesta al cliente». Si el cliente vuelve a responder, use «Reabrir».</p>}
+      {!abierto && !que && analista && <p className="tenue" style={{ margin: "8px 0 0" }}>{e.cliente ? "Con la conclusión puede preparar el correo en «Respuesta al cliente». Si el cliente vuelve a responder, use «Reabrir»." : "Si no quedó solucionado, use «Reabrir»."}</p>}
       </>}
     </Modal>
   );

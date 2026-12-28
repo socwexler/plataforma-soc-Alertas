@@ -213,7 +213,8 @@ _INTERNO = re.compile(r"\bESC-\d+|\bN[123]\b|\bSLA\b")
 
 def texto_propuesto(e: Escalamiento) -> str:
     """Punto de partida: la solicitud del cliente y la conclusión del escalamiento. El analista lo revisa y lo edita."""
-    partes = ["Cordial saludo,", f"En respuesta a su solicitud sobre el evento {e.caso.numero} - {' '.join(e.caso.alerta.split())}:"]
+    sobre = f"su solicitud sobre el evento {e.caso.numero} - {' '.join(e.caso.alerta.split())}" if e.caso else f"su solicitud: {e.titulo}"
+    partes = ["Cordial saludo,", f"En respuesta a {sobre}" + (":" if e.caso else "")]
     if e.solicitud:
         partes.append(f"Solicitud: {e.solicitud}")
     return "\n\n".join([*partes, e.conclusion or POR_ESCRIBIR, "Quedamos atentos a cualquier inquietud."])
@@ -231,21 +232,22 @@ def preparar_respuesta(db: Session, e: Escalamiento) -> dict:
     """Correo de respuesta: texto (sin la plantilla de la alerta), capturas marcadas y las mismas comprobaciones de la alerta."""
     c, cuerpo = e.caso, e.respuesta or texto_propuesto(e)
     incluidos = [a for a in e.adjuntos if a.incluir]
-    d = _comprobar(db, c.cliente, " ".join([cuerpo, *(a.descripcion or "" for a in incluidos)]), incluidos)
-    if c.anulado_en:
+    asunto = f"RE: {construir_notificacion(c)['asunto_correo'] if c else e.titulo}"    # sin alerta, el asunto lo escribió el analista
+    d = _comprobar(db, e.cliente, " ".join([cuerpo, "" if c else asunto, *(a.descripcion or "" for a in incluidos)]), incluidos)
+    if c and c.anulado_en:
         d["bloqueos"].append(f"{c.numero} está anulado")
     if POR_ESCRIBIR in cuerpo:
         d["bloqueos"].append("Falta escribir la respuesta")
     if e.estado != "RESUELTO":
         d["advertencias"].append("El escalamiento aún no se ha resuelto")
-    for x in dict.fromkeys(_INTERNO.findall(cuerpo)):
+    for x in dict.fromkeys(_INTERNO.findall(cuerpo if c else f"{asunto} {cuerpo}")):
         d["advertencias"].append(f"El texto menciona «{x}», que es de uso interno")
     previo = next((n for n in reversed(e.notas) if n.tipo in ("correo", "reabierto")), None)
     if previo and previo.tipo == "correo":
         d["advertencias"].append(f"Ya se generó un borrador de esta respuesta ({previo.autor_nombre})")
     plano = [cuerpo, *(f"[Imagen: {a.descripcion or a.nombre}]" for a in incluidos if a.tipo == "EVIDENCIA"),
              "Cordialmente,\nSOC WEXLER\nCentro de operaciones\n+57 321 453 7127\nsoc@wexler.com.co"]
-    return {**d, "asunto": f"RE: {construir_notificacion(c)['asunto_correo']}", "advertencias": list(dict.fromkeys(d["advertencias"])),
+    return {**d, "asunto": asunto, "advertencias": list(dict.fromkeys(d["advertencias"])),
             "cuerpo": cuerpo, "guardada": bool(e.respuesta), "guardada_por": e.respuesta_por if e.respuesta else None, "solicitud": e.solicitud, "texto": "\n\n".join(plano),
             "html": _html_respuesta(cuerpo, _evidencias(e, lambda a: f"data:{a.mime};base64,{base64.b64encode(a.contenido).decode()}"), _uri("logo.png"))}
 

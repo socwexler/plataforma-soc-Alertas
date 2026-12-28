@@ -55,6 +55,7 @@ MSYS_NO_PATHCONV=1 prueba e2e_escalamientos      # escalamientos: enlace con la 
 MSYS_NO_PATHCONV=1 prueba e2e_escal_respuesta    # archivos, reapertura y respuesta al cliente del escalamiento
 MSYS_NO_PATHCONV=1 prueba e2e_escal_novedades    # avisos a quien escaló: lo que hizo el N2 y no ha leído
 MSYS_NO_PATHCONV=1 prueba e2e_escal_niveles      # matriz de niveles: N1, N2, N3, Especialistas y Fábrica
+MSYS_NO_PATHCONV=1 prueba e2e_escal_solicitudes  # lo que se escala sin una alerta reportada
 MSYS_NO_PATHCONV=1 prueba e2e_sharepoint "$(w "$D/plataforma-soc/datos/sharepoint")" "$(w "$R")"   # anexos desde SharePoint (carpeta y Graph)
 MSYS_NO_PATHCONV=1 prueba e2e_sp_envio "$(w "$D/plataforma-soc/datos/sharepoint")"   # envío de los anexos a SharePoint: después de e2e_sharepoint
 MSYS_NO_PATHCONV=1 prueba e2e_bitacora "$(w "$D/plataforma-soc/datos/sharepoint")"   # bitácora Excel de respaldo: formato, importación y envío

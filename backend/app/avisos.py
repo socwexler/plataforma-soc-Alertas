@@ -82,7 +82,7 @@ def falla_glpi(db: Session, texto: str, c: Caso | None = None):
 
 def _linea_escal(e) -> str:
     enlace = f"\n  {settings.url_plataforma}/escalamientos?ver={e.id}" if settings.url_plataforma else ""
-    return f"{e.numero} · {e.caso_numero or 'sin alerta enlazada'} · {e.cliente.codigo if e.cliente else 'sin cliente'} · prioridad {e.prioridad}{enlace}"
+    return f"{e.numero} · {e.caso_numero or e.tipo or 'sin alerta enlazada'} · {e.cliente.codigo if e.cliente else 'interno' if e.tipo else 'sin cliente'} · prioridad {e.prioridad}{enlace}"
 
 
 def escalamiento_nuevo(db: Session, e, reabre: str | None = None):
@@ -97,7 +97,7 @@ def escalamiento_nuevo(db: Session, e, reabre: str | None = None):
             except correo.ErrorCorreo:
                 pass
         _encolar(db, "escalamiento", f"Escalamiento {'reabierto' if reabre else 'a ' + NIVELES_ESCAL[e.nivel]}: {e.numero}",
-                 f"{_linea_escal(e)}\n\n" + (f"Lo reabrió {reabre} por una respuesta del cliente." if reabre else f"Lo escaló {e.escala_nombre}."), para)
+                 f"{_linea_escal(e)}\n\n" + (f"Lo reabrió {reabre}{' por una respuesta del cliente' if e.cliente else ''}." if reabre else f"Lo escaló {e.escala_nombre}."), para)
 
 
 def escalamiento_cambio(db: Session, e, que: str, a: list[int]):

@@ -629,6 +629,7 @@ tr.click:hover .cliente-nombre b, .cliente-nombre:focus-visible b { color: var(-
 .esc-niveles .cuanto strong { font-size: 24px; font-variant-numeric: tabular-nums; margin-right: 2px; }
 .esc-niveles .cuanto i { font-style: normal; color: var(--tenue); white-space: nowrap; }
 .esc-niveles .regla { margin-top: auto; padding-top: 7px; border-top: 1px solid var(--borde); }
+.esc-tipo { font-size: 13px; display: inline-block; max-width: 130px; line-height: 1.35; }
 .esc-tiempos { margin: 0 2px 16px; font-size: 13px; }
 .esc-destinos { display: grid; grid-template-columns: repeat(auto-fit, minmax(128px, 1fr)); gap: 8px; }
 .esc-destinos button { display: grid; gap: 2px; padding: 8px 10px; border-radius: 10px; align-content: start; }

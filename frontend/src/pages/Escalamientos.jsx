@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { api } from "../api";
 import { Vacio } from "../components/Avatar";
-import { DetalleEscalamiento, EstadoEscal, Nivel, Nuevo } from "../components/Escalamiento";
+import { DetalleEscalamiento, Escalar, EstadoEscal, Nivel, Nuevo } from "../components/Escalamiento";
 import { Campo, Crit, MsgError, Paginador } from "../components/Ui";
 import { duracion, fechaHora, infoGlpi, NIVEL_QUE, NIVELES, nombreNivel, num } from "../util";
 
@@ -33,10 +33,12 @@ function Matriz({ porNivel, reglas, mio, elegido, onElegir }) {
 /** Bandeja de lo que un nivel pasa a otro sobre alertas ya reportadas. */
 export default function Escalamientos() {
   const [sp, setSp] = useSearchParams();
-  const [f, setF] = useState(() => ({ vista: VISTAS[sp.get("vista")] ? sp.get("vista") : "abiertos", nivel: NIVELES[sp.get("nivel")] ? sp.get("nivel") : "", cliente_id: sp.get("cliente_id") || "", q: sp.get("q") || "", mios: sp.get("mios") === "true" }));
-  const entrada = useRef(!["vista", "ver", "q", "cliente_id", "nivel"].some((x) => sp.get(x)));
+  const [f, setF] = useState(() => ({ vista: VISTAS[sp.get("vista")] ? sp.get("vista") : "abiertos", nivel: NIVELES[sp.get("nivel")] ? sp.get("nivel") : "", clase: ["alerta", "solicitud"].includes(sp.get("clase")) ? sp.get("clase") : "", cliente_id: sp.get("cliente_id") || "", q: sp.get("q") || "", mios: sp.get("mios") === "true" }));
+  const entrada = useRef(!["vista", "ver", "q", "cliente_id", "nivel", "clase"].some((x) => sp.get(x)));
   const [reglas, setReglas] = useState(null);
   const [ver, setVer] = useState(Number(sp.get("ver")) || null);
+  const [nuevo, setNuevo] = useState(false);
+  const [falla, setFalla] = useState(null);   // un archivo que no se aceptó al escalar
   const [pagina, setPagina] = useState(1);
   const [d, setD] = useState(null);
   const [clientes, setClientes] = useState([]);
@@ -83,10 +85,11 @@ export default function Escalamientos() {
   return (
     <>
       <div className="cabecera">
-        <div><h1>Escalamientos</h1><p>Lo que un nivel pasa a otro sobre alertas ya reportadas. Es interno: el cliente no lo ve y no cuenta como otro caso.</p></div>
+        <div><h1>Escalamientos</h1><p>Lo que un nivel pasa a otro: alertas ya reportadas y otras solicitudes. Es interno: el cliente no lo ve y no cuenta como otro caso.</p></div>
         <div className="acciones">
           {integ?.activo && <button className="btn" onClick={buscar} disabled={ocupado === "buscar"}>{ocupado === "buscar" ? "Buscando…" : "Buscar en GLPI"}</button>}
-          <Link className="btn" to="/casos">Escalar desde un caso</Link>
+          <Link className="btn" to="/casos">Escalar una alerta</Link>
+          <button className="btn primario" onClick={() => setNuevo(true)}>Escalar una solicitud</button>
         </div>
       </div>
       {integ?.error && <div className="alerta error">La última búsqueda en GLPI falló: {integ.error}</div>}
@@ -106,27 +109,28 @@ export default function Escalamientos() {
         <div className="filtros">
           <Campo etiqueta="Cliente"><select value={f.cliente_id} onChange={set("cliente_id")}><option value="">Todos</option>{clientes.map((c) => <option key={c.id} value={c.id}>{c.codigo}</option>)}</select></Campo>
           <Campo etiqueta="Nivel"><select value={f.nivel} onChange={set("nivel")}><option value="">Todos</option>{Object.entries(NIVELES).map(([n, t]) => <option key={n} value={n}>{t}</option>)}</select></Campo>
+          <Campo etiqueta="Origen"><select value={f.clase} onChange={set("clase")}><option value="">Todos</option><option value="alerta">De una alerta</option><option value="solicitud">Otras solicitudes</option></select></Campo>
           <Campo etiqueta="Buscar"><input value={f.q} onChange={set("q")} placeholder="ESC, WX, ticket o alerta" /></Campo>
           <label className="check" style={{ alignSelf: "end", paddingBottom: 10 }}><input type="checkbox" checked={f.mios} onChange={set("mios")} /> Solo los míos</label>
         </div>
-        {integ?.activo && <p className="tenue" style={{ margin: "-4px 0 12px" }}>También se traen los tickets de GLPI con {integ.texto || "su categoría"} y el número de la alerta en el título.
+        {integ?.activo && <p className="tenue" style={{ margin: "-4px 0 12px" }}>También se traen los tickets de GLPI con {integ.texto || "su categoría"} y el número de la alerta en el título. Si no es de una alerta, quedan en «Sin enlazar» para indicar qué solicitud es.
           {integ.ultima && ` Última búsqueda: ${fechaHora(integ.ultima)}, cada ${integ.minutos} min.`}</p>}
         {!d ? <div className="vacio">Cargando…</div> : !d.items.length ? (
           f.vista === "sin_leer" && !f.q && !f.cliente_id
             ? <Vacio pose="pulgar" titulo="No tiene nada sin leer">Aquí aparecen los escalamientos en los que participó y que alguien resolvió, pasó, devolvió o comentó.</Vacio>
-          : ["abiertos", "bandeja"].includes(f.vista) && !f.q && !f.cliente_id && !f.mios && !f.nivel
-            ? <Vacio pose="pulgar" titulo={f.vista === "bandeja" ? `No hay nada pendiente en ${NIVELES[d.nivel]}` : "No hay escalamientos abiertos"}>Para crear uno, abra la alerta reportada y use «Escalar».</Vacio>
+          : ["abiertos", "bandeja"].includes(f.vista) && !f.q && !f.cliente_id && !f.mios && !f.nivel && !f.clase
+            ? <Vacio pose="pulgar" titulo={f.vista === "bandeja" ? `No hay nada pendiente en ${NIVELES[d.nivel]}` : "No hay escalamientos abiertos"}>Para crear uno, abra la alerta reportada y use «Escalar» o, si no viene de una alerta, use «Escalar una solicitud».</Vacio>
             : <Vacio pose="senala" titulo="No hay escalamientos en esta vista">Pruebe con otra vista o con otros filtros.</Vacio>
         ) : (
           <div className="tabla-scroll">
             <table className="tabla">
-              <thead><tr><th>Número</th><th>Alerta</th><th>Cliente</th><th>Asunto</th><th>Prioridad</th><th>Nivel</th><th>Estado</th><th className="num">Tiempo</th><th>Lo escaló</th><th></th></tr></thead>
+              <thead><tr><th>Número</th><th>Origen</th><th>Cliente</th><th>Asunto</th><th>Prioridad</th><th>Nivel</th><th>Estado</th><th className="num">Tiempo</th><th>Lo escaló</th><th></th></tr></thead>
               <tbody>{d.items.map((e) => (
                 <tr key={e.id} className={e.novedad ? "fila-nueva" : undefined}>
                   <td style={{ whiteSpace: "nowrap" }}><b>{e.numero}</b> <Nuevo v={e.novedad} />{e.glpi_ticket_id && <div className="tenue" style={{ fontSize: 12 }}>{glpi.url_web ? <a href={`${glpi.url_web}${e.glpi_ticket_id}`} target="_blank" rel="noreferrer">GLPI {e.glpi_ticket_id}</a> : `GLPI ${e.glpi_ticket_id}`}</div>}
                     {e.glpi_error && <div className="al-vencida" style={{ fontSize: 12 }} title={e.glpi_error}>falla de GLPI</div>}</td>
-                  <td>{e.caso_id ? <Link to={`/casos/${e.caso_id}`}>{e.caso_numero}</Link> : <span className="badge al-sin" title={e.sin_enlace}>Sin enlazar</span>}</td>
-                  <td>{e.cliente ? <span title={e.cliente.nombre}>{e.cliente.codigo}</span> : <span className="tenue">—</span>}</td>
+                  <td>{e.caso_id ? <Link to={`/casos/${e.caso_id}`}>{e.caso_numero}</Link> : e.tipo ? <span className="tenue esc-tipo">{e.tipo}</span> : <span className="badge al-sin" title={e.sin_enlace}>Sin enlazar</span>}</td>
+                  <td>{e.cliente ? <span title={e.cliente.nombre}>{e.cliente.codigo}</span> : <span className="tenue">{e.tipo ? "Interna" : "—"}</span>}</td>
                   <td style={{ minWidth: 220 }}><button type="button" className="enlace" onClick={() => setVer(e.id)}>{e.titulo}</button></td>
                   <td><Crit v={e.prioridad} /></td>
                   <td><Nivel v={e.nivel} />{e.fabrica && e.nivel === "FABRICA" && <div className="tenue" style={{ fontSize: 12, marginTop: 3 }}>{e.fabrica}</div>}</td>
@@ -144,7 +148,8 @@ export default function Escalamientos() {
         )}
         {d && d.total > TAMANO && <Paginador total={d.total} pagina={pagina} tamano={TAMANO} onCambio={setPagina} />}
       </div>
-      {ver && <DetalleEscalamiento key={ver} id={ver} onCerrar={() => setVer(null)} onCambio={cargar} />}
+      {ver && <DetalleEscalamiento key={ver} id={ver} falla={falla} onCerrar={() => { setVer(null); setFalla(null); }} onCambio={cargar} />}
+      {nuevo && <Escalar onCerrar={() => setNuevo(false)} onListo={(e, x) => { setNuevo(false); setFalla(x); setVer(e.id); cargar(); }} />}
     </>
   );
 }

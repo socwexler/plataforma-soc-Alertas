@@ -345,6 +345,8 @@ class Adjunto(Base):
 
 
 ESTADOS_ALERTA = ("POR_REPORTAR", "EN_GESTION", "REPORTADA", "CERRADA_GLPI")
+# Lo que se escala sin una alerta reportada (WX)
+TIPOS_SOLICITUD = ("Solicitud del cliente", "Falla de una herramienta", "Ajuste o configuración", "Accesos y permisos", "Consulta técnica", "Otra solicitud")
 ESTADOS_ESCAL = ("PENDIENTE", "EN_ATENCION", "DEVUELTO", "RESUELTO")
 
 
@@ -391,7 +393,7 @@ class Alerta(Base):
 
 
 class Escalamiento(Base):
-    """Lo que un nivel pasa a otro (matriz en escalamientos.REGLAS) sobre una alerta reportada (WX). Interno: no es un caso y no
+    """Lo que un nivel pasa a otro (matriz en escalamientos.REGLAS) sobre una alerta reportada (WX) o una solicitud (`tipo`). Interno: no es un caso y no
     cuenta como tal en ninguna cifra."""
     __tablename__ = "escalamientos"
     __table_args__ = (
@@ -399,13 +401,15 @@ class Escalamiento(Base):
         CheckConstraint(_in("prioridad", CRITICIDADES), name="ck_escal_prioridad"),
         CheckConstraint("origen IN ('app', 'glpi')", name="ck_escal_origen"),
         CheckConstraint(_in("nivel", NIVELES_ESCAL), name="ck_escal_nivel"),
+        CheckConstraint("caso_id IS NULL OR tipo IS NULL", name="ck_escal_origen_unico"),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
     numero: Mapped[str] = mapped_column(String(20), unique=True)   # ESC-0001
-    # Vacío solo si llegó de GLPI sin un número de alerta que sirva: `sin_enlace` dice por qué
+    # Vacío si es una solicitud (`tipo`) o si llegó de GLPI sin un número de alerta que sirva: `sin_enlace` dice por qué
     caso_id: Mapped[int | None] = mapped_column(ForeignKey("casos.id"), index=True)
-    cliente_id: Mapped[int | None] = mapped_column(ForeignKey("clientes.id"))   # de la entidad de GLPI, mientras no haya alerta
+    cliente_id: Mapped[int | None] = mapped_column(ForeignKey("clientes.id"))   # el de la solicitud (vacío: interna) o el de la entidad de GLPI; con alerta, el de ella
+    tipo: Mapped[str | None] = mapped_column(String(40))                       # TIPOS_SOLICITUD; vacío: es de una alerta
     sin_enlace: Mapped[str | None] = mapped_column(Text)
     titulo: Mapped[str] = mapped_column(Text)
     motivo: Mapped[str] = mapped_column(Text)

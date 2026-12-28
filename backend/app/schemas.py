@@ -424,10 +424,35 @@ class PaseIn(BaseModel):
         return v.strip() if isinstance(v, str) else v
 
 
+TipoSolicitud = Literal["Solicitud del cliente", "Falla de una herramienta", "Ajuste o configuración", "Accesos y permisos", "Consulta técnica", "Otra solicitud"]
+
+
+class SolicitudIn(BaseModel):
+    """Lo que no viene de una alerta reportada. Sin cliente es interna."""
+    tipo: TipoSolicitud
+    cliente_id: int | None = None
+
+
 class EscalamientoIn(PaseIn):
-    caso_id: int
+    """De una alerta (caso_id) o una solicitud (tipo y asunto), nunca las dos."""
+    caso_id: int | None = None
+    tipo: TipoSolicitud | None = None
+    asunto: str | None = Field(None, max_length=300)
+    cliente_id: int | None = None          # solo en las solicitudes: en una alerta es el de ella
     prioridad: Criticidad | None = None    # vacía: la criticidad de la alerta
     solicitud: str | None = Field(None, max_length=8000)    # lo que pidió el cliente, si aplica
+
+    @model_validator(mode="after")
+    def _origen(self):
+        self.asunto = " ".join((self.asunto or "").split()) or None
+        if self.caso_id:
+            if self.tipo or self.asunto or self.cliente_id:
+                raise ValueError("Con una alerta no se indican el tipo, el asunto ni el cliente: son los de ella")
+        elif not self.tipo:
+            raise ValueError("Indique la alerta reportada o el tipo de solicitud")
+        elif len(self.asunto or "") < 5:
+            raise ValueError("Escriba el asunto de la solicitud (mínimo 5 caracteres)")
+        return self
 
 
 class FabricaIn(BaseModel):
@@ -468,6 +493,7 @@ class EscalamientoOut(ORM):
     numero: str
     caso_id: int | None
     caso_numero: str | None
+    tipo: str | None = None     # solicitud que no viene de una alerta
     cliente: ClienteMini | None
     sin_enlace: str | None
     titulo: str

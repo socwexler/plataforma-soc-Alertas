@@ -13,7 +13,7 @@ Reemplaza la bitácora en Excel por una aplicación web con base de datos.
 **Fase 2:**
 - Tickets en GLPI 10 u 11: se crean al registrar el caso con sus evidencias, con reintento, seguimientos, estado según la retroalimentación, solución al cerrar y sincronización del estado.
 - **Alertas por tratar:** los tickets que el SIEM crea en GLPI por correo llegan a una bandeja; al reportarlos se crea el caso con el mismo ticket.
-- **Escalamientos por niveles:** N1, N2, N3, Especialistas y Fábrica se pasan una alerta reportada, ligada a su número y a su cliente, desde la plataforma o desde GLPI.
+- **Escalamientos por niveles:** N1, N2, N3, Especialistas y Fábrica se pasan una alerta reportada, ligada a su número y a su cliente, u otra solicitud, desde la plataforma o desde GLPI.
 - Tablero: casos por analista, criticidad por día, estados, tiempos de reporte y SLA, carga por hora, alertas y clientes.
 - **Pantallas del SOC:** vistas en movimiento para los televisores, con un enlace de solo lectura por pantalla y modo visitas.
 - Migraciones de esquema con Alembic: las actualizaciones no borran datos.
@@ -176,7 +176,12 @@ El nivel de cada persona es su rol. **Solo quien está en el nivel que tiene el 
 
 **Fábrica:** el especialista escribe el fabricante y, si lo tiene, el número del caso con ellos. **La plataforma no les envía nada:** el caso se abre por el canal de siempre y un especialista registra aquí la respuesta, con lo que vuelve a Especialistas.
 
-Es lo que un nivel le pide a otro sobre una alerta **ya reportada**. Cada escalamiento (`ESC-0001`) queda ligado al número de la alerta (WX) y, por ella, al cliente. Es interno: no cuenta como caso ni sale en informes o presentaciones. Al cliente solo le llega la respuesta que se prepare para él (ver abajo).
+**De dónde sale un escalamiento**
+
+- **De una alerta reportada:** desde el caso, con **Escalar**. Queda ligado a su número WX y a su cliente, y en su seguimiento.
+- **De otra solicitud, sin alerta:** en *Escalamientos*, con **Escalar una solicitud**. Lleva tipo (solicitud del cliente, falla de una herramienta, ajuste o configuración, accesos y permisos, consulta técnica u otra), asunto y cliente; sin cliente es **interna**. Sigue la misma matriz, avisos y tiempos. Si tiene cliente, se le puede preparar la respuesta: el asunto del correo es el de la solicitud. El tipo y el cliente se corrigen mientras esté abierta (al cambiar de cliente se descarta la respuesta preparada), y si resulta ser de una alerta se enlaza con su número.
+
+Lo que sigue aplica a los dos. Cada escalamiento (`ESC-0001`) queda ligado al número de la alerta (WX) y, por ella, al cliente. Es interno: no cuenta como caso ni sale en informes o presentaciones. Al cliente solo le llega la respuesta que se prepare para él (ver abajo).
 
 | Estado en la plataforma | Estado del ticket en GLPI |
 |---|---|
@@ -189,6 +194,7 @@ Es lo que un nivel le pide a otro sobre una alerta **ya reportada**. Cada escala
 - **Desde la plataforma:** abra la alerta y use **Escalar**. Con la conexión activa se crea también el ticket en la entidad del cliente, con el título `Escalamiento N2 ESC-0001 [WX1234] COD - alerta` (`N1`, `N3` o `Especialista` según el nivel). Al pasar de nivel, el ticket cambia de grupo y el paso queda como seguimiento.
 - **Desde GLPI:** cree el ticket en la entidad del cliente con el texto configurado y el número de la alerta en el título: `Escalamiento N2 [WX1234] asunto`, o con `Escalamiento N1`, `Escalamiento N3` o `Escalamiento Especialista` para esos niveles. La plataforma lo trae cada `GLPI_ESCAL_MINUTOS` minutos o con **Buscar en GLPI**.
 - **Sin enlazar:** si el ticket no trae el número, trae varios, la alerta no existe o es de otro cliente, no se adivina: queda en esa pestaña con el motivo y se enlaza a mano, o se corrige el título en GLPI.
+- **Solicitudes en GLPI:** el ticket va en la entidad del cliente, con el tipo en lugar del WX: `Escalamiento N2 ESC-0001 [Consulta técnica] COD - asunto`. Las internas solo crean ticket si hay una entidad aparte configurada; si no, quedan solo en la plataforma, para no mostrarlas en la entidad de un cliente. Un ticket creado en GLPI sin número de alerta queda en *Sin enlazar*: ábralo y use **Es otra solicitud**.
 - **Ida y vuelta:** comentarios, técnico, estado y solución pasan en los dos sentidos. Un técnico de GLPI se reconoce como usuario de la plataforma si tiene el mismo nombre de usuario o el mismo nombre. GLPI asigna como técnico a quien crea el ticket; a esa persona no se la toma como quien lo atiende. Si en GLPI se asigna a alguien de otro nivel permitido, el escalamiento pasa a ese nivel; **cambiar solo el grupo en GLPI no lo mueve**.
 - **Fallas:** si GLPI no responde, el escalamiento se guarda igual y se reintenta. Si alguien cierra el ticket en GLPI, el escalamiento queda resuelto; solo se reabre con el botón **Reabrir**.
 - **Archivos y capturas:** se adjuntan o se pegan con Ctrl+V al escalar y en el detalle, con los mismos tipos y límites que la alerta, y también correos `.eml` y `.msg`. Con la conexión activa van como documentos del ticket. Los que alguien agregue directamente en GLPI no se traen.

@@ -1,5 +1,5 @@
 """Escalamientos entre niveles (N1, N2, N3, Especialistas y Fábrica): cada uno va ligado a la alerta que se reportó al cliente
-(WX) y, por ella, al cliente. Un nivel solo lo puede pasar a los que permite la matriz (REGLAS).
+(WX) y, por ella, al cliente, o es otra solicitud (`tipo`), de un cliente o interna. Un nivel solo lo puede pasar a los que permite la matriz (REGLAS).
 
 Se crean desde el caso o directamente en GLPI (se reconocen por el texto del título o la categoría de Configuración →
 GLPI). Son internos: no cuentan como casos y no van en informes, correos ni presentaciones del cliente.
@@ -218,7 +218,7 @@ def en_caso(db: Session, e: Escalamiento, autor: Usuario | str, texto: str):
 
 
 def enlazar(db: Session, e: Escalamiento, c: Caso, autor: Usuario | str):
-    e.caso_id, e.caso, e.cliente_id, e.sin_enlace = c.id, c, None, None    # desde aquí el cliente es el de la alerta
+    e.tipo, e.caso_id, e.caso, e.cliente_id, e.sin_enlace = None, c.id, c, None, None    # desde aquí el cliente es el de la alerta
     en_caso(db, e, autor, f"Escalado a {NIVEL[e.nivel]}: {e.numero}" + (f" (ticket GLPI {e.glpi_ticket_id})" if e.glpi_ticket_id else ""))
 
 
@@ -228,7 +228,7 @@ def motivo_sin_enlace(e: Escalamiento, c: Caso | None, numero: str) -> str | Non
     if c.anulado_en:
         return f"{numero} está anulado"
     if e.cliente_id and c.cliente_id != e.cliente_id:
-        return f"{numero} es de {c.cliente.codigo}, pero el ticket está en la entidad de {e.cliente.codigo if e.cliente else 'otro cliente'}"
+        return f"{numero} es de {c.cliente.codigo}, pero {'la solicitud es' if e.tipo else 'el ticket está en la entidad'} de {e.cliente.codigo if e.cliente else 'otro cliente'}"
     return None
 
 
@@ -255,26 +255,41 @@ def _html(texto: str) -> str:
     return html.escape(texto).replace("\n", "<br>")
 
 
+def _titulo_ticket(e: Escalamiento) -> str:
+    texto = textos().get("ESPECIALISTA" if e.nivel == "FABRICA" else e.nivel) or settings.glpi_escal_texto or "Escalamiento N2"
+    asunto = " ".join((e.caso.alerta if e.caso else e.titulo).split())
+    return f"{texto} {e.numero} [{e.caso_numero or e.tipo}] {e.cliente.codigo if e.cliente else 'Interno'} - {asunto}"
+
+
+def _es_su_ticket(e: Escalamiento, titulo: str) -> bool:
+    """El ticket lo creó esta plataforma para este escalamiento: otra instalación con el mismo GLPI puede tener el mismo ESC."""
+    if e.caso_id:
+        return e.numero in titulo and e.caso_numero in numeros(titulo)
+    desde = lambda t: " ".join(t.split()).partition(e.numero)[2][:150]  # noqa: E731 - el texto del nivel pudo cambiar
+    return bool(e.tipo) and e.numero in titulo and desde(html.unescape(titulo)) == desde(_titulo_ticket(e))
+
+
 def _crear_ticket(g: ClienteGLPI, db: Session, e: Escalamiento):
-    c = e.caso
-    entidad = settings.glpi_escal_entidad_id or c.cliente.glpi_entidad_id
+    c, cl = e.caso, e.cliente
+    entidad = settings.glpi_escal_entidad_id or cl.glpi_entidad_id
     if not entidad:
-        raise ErrorGLPI(f"El cliente {c.cliente.codigo} no tiene asignada la entidad de GLPI (menú Clientes)")
+        raise ErrorGLPI(f"El cliente {cl.codigo} no tiene asignada la entidad de GLPI (menú Clientes)")
     tid = None
     if e.glpi_error:    # un intento anterior pudo crearlo sin alcanzar a responder
         r = g._req("GET", "/search/Ticket", params={
             "criteria[0][field]": 1, "criteria[0][searchtype]": "contains", "criteria[0][value]": e.numero,
             "forcedisplay[0]": 1, "forcedisplay[1]": 2, "range": "0-49"}) or {}
         ids = [int(x["2"]) for x in r.get("data") or [] 
-               if e.numero in str(x.get("1") or "") and c.numero in numeros(str(x.get("1"))) and str(x.get("2", "")).isdigit()]    # otra instalación puede tener el mismo ESC
+               if _es_su_ticket(e, str(x.get("1") or "")) and str(x.get("2", "")).isdigit()]
         tid = min(ids) if ids else None
     if tid is None:
         enlace = f"{settings.url_plataforma}/escalamientos?ver={e.id}" if settings.url_plataforma else None
-        filas = [("Escalamiento", e.numero), ("Alerta reportada", c.numero), ("Cliente", f"{c.cliente.codigo} - {c.cliente.nombre}"),
-                 ("Alerta", c.alerta), ("Prioridad", e.prioridad), ("Lo escala", e.creador_nombre), ("Nivel", NIVEL[e.nivel])]
+        filas = [("Escalamiento", e.numero), ("Alerta reportada", c.numero) if c else ("Solicitud", e.tipo),
+                 ("Cliente", f"{cl.codigo} - {cl.nombre}" if cl else "Interno, sin cliente"),
+                 ("Alerta", c.alerta) if c else ("Asunto", e.titulo), ("Prioridad", e.prioridad), ("Lo escala", e.creador_nombre), ("Nivel", NIVEL[e.nivel])]
         if e.nivel == "FABRICA":
             filas.append(("Fábrica", " · ".join(x for x in (e.fabrica, e.fabrica_caso and f"caso {e.fabrica_caso}") if x)))
-        if c.glpi_ticket_id:
+        if c and c.glpi_ticket_id:
             filas.append(("Ticket de la alerta", str(c.glpi_ticket_id)))
         if e.solicitud:
             filas.append(("Solicitud del cliente", e.solicitud))
@@ -284,9 +299,7 @@ def _crear_ticket(g: ClienteGLPI, db: Session, e: Escalamiento):
         extra = {"itilcategories_id": settings.glpi_escal_categoria_id or 0}
         if grupo(e.nivel):
             extra["_groups_id_assign"] = grupo(e.nivel)
-        texto = textos().get("ESPECIALISTA" if e.nivel == "FABRICA" else e.nivel) or settings.glpi_escal_texto or "Escalamiento N2"
-        tid = g.crear_ticket(f"{texto} {e.numero} [{c.numero}] {c.cliente.codigo} - {' '.join(c.alerta.split())}",
-                             cuerpo, entidad, e.prioridad, extra=extra)
+        tid = g.crear_ticket(_titulo_ticket(e), cuerpo, entidad, e.prioridad, extra=extra)
     limpiar_ticket_propio(db, tid)
     e.glpi_ticket_id, e.glpi_entidad_id, e.glpi_estado = tid, entidad, g.estado_ticket(tid)
     e.glpi_error = None
@@ -309,13 +322,15 @@ def _asignar_grupo(g: ClienteGLPI, tid: int, nivel: str):
             log.warning("GLPI no retiró el grupo %s del ticket %s: %s", x, tid, err)
 
 
-PREVIO = {"reabierto": "Reabierto. Respuesta del cliente: ", "fabrica": "Respuesta de la fábrica: "}
+PREVIO = {"fabrica": "Respuesta de la fábrica: "}
 
 
 def publicar(db: Session, e: Escalamiento):
     """Lleva a GLPI lo pendiente: el ticket, los comentarios y el estado. Si GLPI falla, lo hecho aquí se conserva y se reintenta."""
-    if not integrado() or (e.glpi_ticket_id is None and (e.origen == "glpi" or not e.caso_id)):
+    if not integrado() or (e.glpi_ticket_id is None and (e.origen == "glpi" or not (e.caso_id or e.tipo))):
         return
+    if not e.glpi_ticket_id and not e.cliente and not settings.glpi_escal_entidad_id:
+        return    # interna: sin la entidad aparte no hay dónde crear su ticket, y en la de un cliente la podría ver
     with _ticket:
         try:
             with ClienteGLPI() as g:
@@ -345,6 +360,8 @@ def publicar(db: Session, e: Escalamiento):
                             g.resolver_ticket(tid, f"<p>{_html(n.texto)}</p><p>{_html(n.autor_nombre)}, {NIVEL[e.nivel]} (plataforma SOC)</p>")
                     else:
                         previo = f"Escalado de {NIVEL.get(n.de, n.de)} a {NIVEL[n.a]}: " if n.tipo == "escalado" else PREVIO.get(n.tipo, "")
+                        if n.tipo == "reabierto":
+                            previo = "Reabierto. Respuesta del cliente: " if e.cliente else "Reabierto: "
                         r = g._req("POST", "/ITILFollowup", json=g._entrada({"itemtype": "Ticket", "items_id": tid,
                                    "content": f"<p><b>{_html(n.autor_nombre)}:</b> {previo}{_html(n.texto)}</p>"}))
                         n.glpi_seguimiento_id = _entero((r or {}).get("id"), None) if isinstance(r, dict) else None
@@ -478,7 +495,7 @@ def _leer(g: ClienteGLPI, db: Session, e: Escalamiento, q: _Quien):
             quien = f" ({e.atiende_nombre})" if e.estado == "EN_ATENCION" else ""
             nota(db, e, "GLPI", "estado", f"En GLPI: {ETIQUETA[previo]} → {ETIQUETA[e.estado]}{quien}")
         e.glpi_estado, e.glpi_tecnico = est, tecnico
-    if not e.caso_id:    # la alerta pudo registrarse después, o corrigieron el número en GLPI
+    if not e.caso_id and not e.tipo:    # la alerta pudo registrarse después, o corrigieron el número en GLPI
         titulo = " ".join(str(t.get("name") or "").split())[:300]
         e.titulo = titulo or e.titulo
         _enlace_del_ticket(db, e, titulo, texto_plano(t.get("content")))
@@ -512,7 +529,7 @@ def _nuevo(g: ClienteGLPI, db: Session, tid: int, mapa: dict[int, int], q: _Quie
     if m and _entero(t.get("users_id_recipient"), 0) == q.propio:
         # Lo creó una plataforma: es el de un intento que no alcanzó a responder, o de otra instalación con el mismo GLPI
         e = db.scalar(select(Escalamiento).where(Escalamiento.numero == m[0], Escalamiento.origen == "app", Escalamiento.glpi_ticket_id.is_(None)))
-        if e and e.caso_numero in numeros(t.get("name")):
+        if e and _es_su_ticket(e, t.get("name") or ""):
             e.glpi_ticket_id, e.glpi_entidad_id, e.glpi_estado = tid, _entero(t.get("entities_id"), None), _entero(t.get("status"), 1)
             db.commit()    # lo que falte publicar sale en el reintento
         return False

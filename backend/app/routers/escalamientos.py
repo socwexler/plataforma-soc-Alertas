@@ -1,4 +1,4 @@
-"""Bandeja «Escalamientos»: lo que un nivel pasa a otro sobre una alerta ya reportada. Interno: el CISO no la ve."""
+"""Bandeja «Escalamientos»: lo que un nivel pasa a otro sobre una alerta ya reportada u otra solicitud. Interno: el CISO no la ve."""
 from datetime import datetime, timedelta, timezone
 from typing import Literal
 
@@ -11,8 +11,8 @@ from sqlalchemy.orm import Session
 from .. import adjuntos, avisos, correo, escalamientos as esc
 from ..db import get_db
 from ..glpi import ErrorGLPI
-from ..models import NIVELES_ESCAL as NIVEL, Caso, Escalamiento, EscalamientoAdjunto, EscalamientoNovedad, Usuario
-from ..schemas import AdjuntoIn, EnlaceIn, EscalamientoDetalle, EscalamientoIn, EscalamientoOut, FabricaIn, Nivel, PaseIn, RespuestaIn, TextoIn
+from ..models import NIVELES_ESCAL as NIVEL, TIPOS_SOLICITUD, Caso, Cliente, Escalamiento, EscalamientoAdjunto, EscalamientoNovedad, Usuario
+from ..schemas import AdjuntoIn, EnlaceIn, EscalamientoDetalle, EscalamientoIn, EscalamientoOut, FabricaIn, Nivel, PaseIn, RespuestaIn, SolicitudIn, TextoIn
 from ..security import requiere, tiene
 
 router = APIRouter(prefix="/api/escalamientos", tags=["escalamientos"])
@@ -76,6 +76,17 @@ def _pase(db: Session, datos: PaseIn, permitidos: tuple[str, ...], yo: Usuario) 
     return u
 
 
+def _cliente(db: Session, tipo: str, cliente_id: int | None):
+    """Cliente de una solicitud; sin él es interna."""
+    if not cliente_id:
+        if tipo == "Solicitud del cliente":
+            raise HTTPException(422, "Elija el cliente que hizo la solicitud")
+        return
+    c = db.get(Cliente, cliente_id)
+    if not c or not c.activo:
+        raise HTTPException(422, "Ese cliente no existe o está deshabilitado")
+
+
 def _cerrar(db: Session, e: Escalamiento, yo: Usuario):
     """Guarda, publica en GLPI y devuelve el detalle. Una falla de GLPI no deshace lo hecho: queda en glpi_error."""
     db.commit()
@@ -86,13 +97,15 @@ def _cerrar(db: Session, e: Escalamiento, yo: Usuario):
 
 @router.get("")
 def listar(vista: Literal["bandeja", "abiertos", "devueltos", "sin_enlazar", "resueltos", "todos", "sin_leer"] = "abiertos",
-           nivel: Nivel | None = None, cliente_id: int | None = None, caso_id: int | None = None, mios: bool = False, q: str | None = None, pagina: int = 1, tamano: int = 50,
+           nivel: Nivel | None = None, clase: Literal["alerta", "solicitud"] | None = None, cliente_id: int | None = None, caso_id: int | None = None, mios: bool = False, q: str | None = None, pagina: int = 1, tamano: int = 50,
            db: Session = Depends(get_db), yo: Usuario = Depends(VER)):
     f = []
     if vista in VISTAS:
         f.append(Escalamiento.estado.in_(VISTAS[vista]))
     elif vista == "sin_enlazar":
-        f += [Escalamiento.caso_id.is_(None), Escalamiento.estado != "RESUELTO"]
+        f += [Escalamiento.caso_id.is_(None), Escalamiento.tipo.is_(None), Escalamiento.estado != "RESUELTO"]
+    if clase:
+        f.append(Escalamiento.tipo.is_not(None) if clase == "solicitud" else Escalamiento.tipo.is_(None))
     sin_leer, bandeja = esc.sin_leer(yo), esc.bandeja(yo)
     if vista in ("sin_leer", "bandeja"):
         f.append(sin_leer if vista == "sin_leer" else bandeja)
@@ -106,7 +119,7 @@ def listar(vista: Literal["bandeja", "abiertos", "devueltos", "sin_enlazar", "re
         f.append(or_(*(c == yo.id for c in (Escalamiento.creador_id, Escalamiento.atiende_id, Escalamiento.escala_id, Escalamiento.para_id))))
     if q and q.strip():
         t = q.strip()
-        f.append(or_(Escalamiento.numero.ilike(f"%{t}%"), Escalamiento.titulo.ilike(f"%{t}%"), Caso.numero.ilike(f"%{t}%"),
+        f.append(or_(Escalamiento.numero.ilike(f"%{t}%"), Escalamiento.titulo.ilike(f"%{t}%"), Caso.numero.ilike(f"%{t}%"), Escalamiento.tipo.ilike(f"%{t}%"),
                      *([Escalamiento.glpi_ticket_id == int(t)] if t.isdigit() and len(t) < 10 else [])))
     base = select(Escalamiento).outerjoin(Caso, Caso.id == Escalamiento.caso_id).where(*f)
     total = db.scalar(select(func.count()).select_from(base.with_only_columns(Escalamiento.id).subquery()))
@@ -128,7 +141,7 @@ def listar(vista: Literal["bandeja", "abiertos", "devueltos", "sin_enlazar", "re
     return {
         "total": total, "items": [_salida(e, yo, novedad=mias.get(e.id)) for e in filas],
         "resumen": {"pendientes": cuenta.get("PENDIENTE", 0), "en_atencion": cuenta.get("EN_ATENCION", 0), "devueltos": cuenta.get("DEVUELTO", 0),
-                    "sin_enlazar": contar(Escalamiento.caso_id.is_(None), Escalamiento.estado != "RESUELTO"),
+                    "sin_enlazar": contar(Escalamiento.caso_id.is_(None), Escalamiento.tipo.is_(None), Escalamiento.estado != "RESUELTO"),
                     "sin_leer": contar(sin_leer), "bandeja": contar(bandeja), "por_nivel": por_nivel,
                     "promedio_tomar": round(tomar) if tomar is not None else None, "promedio_resolver": round(resolver) if resolver is not None else None},
         "nivel": esc.nivel_de(yo), "integracion": esc.estado(),
@@ -141,7 +154,7 @@ def ver_destinos(db: Session = Depends(get_db), yo: Usuario = Depends(VER)):
     personas = {n: [] for n in NIVEL}
     for u in db.scalars(select(Usuario).where(Usuario.activo, Usuario.password_hash.is_not(None), Usuario.rol.in_(NIVEL)).order_by(Usuario.nombre)):
         personas[u.rol].append({"id": u.id, "nombre": u.nombre})
-    return {"nivel": esc.nivel_de(yo), "destinos": esc.destinos(yo), "reglas": esc.REGLAS, "personas": personas}
+    return {"nivel": esc.nivel_de(yo), "destinos": esc.destinos(yo), "reglas": esc.REGLAS, "personas": personas, "tipos": TIPOS_SOLICITUD}
 
 
 @router.post("/traer")
@@ -158,21 +171,23 @@ def traer(db: Session = Depends(get_db), _=Depends(VER)):
 
 @router.post("", response_model=EscalamientoDetalle, status_code=201)
 def crear(datos: EscalamientoIn, db: Session = Depends(get_db), yo: Usuario = Depends(VER)):
-    c = db.get(Caso, datos.caso_id)
-    if not c:
+    c = db.get(Caso, datos.caso_id) if datos.caso_id else None
+    if datos.caso_id and not c:
         raise HTTPException(404, "Caso no encontrado")
-    if c.anulado_en:
+    if c and c.anulado_en:
         raise HTTPException(409, f"{c.numero} está anulado: no se puede escalar")
+    if not c:
+        _cliente(db, datos.tipo, datos.cliente_id)
     para = _pase(db, datos, esc.destinos(yo), yo)
-    e = Escalamiento(numero=esc.siguiente_numero(db), caso_id=c.id, nivel=datos.nivel, escala_id=yo.id, escala_nombre=yo.nombre, escala_nivel=yo.rol, titulo=" ".join(c.alerta.split())[:300], motivo=datos.motivo,
-                     prioridad=datos.prioridad or c.criticidad or "Media", estado="PENDIENTE", origen="app", solicitud=datos.solicitud or None,
+    e = Escalamiento(numero=esc.siguiente_numero(db), caso_id=c.id if c else None, tipo=datos.tipo, cliente_id=datos.cliente_id, nivel=datos.nivel, escala_id=yo.id, escala_nombre=yo.nombre, escala_nivel=yo.rol, titulo=" ".join(c.alerta.split())[:300] if c else datos.asunto, motivo=datos.motivo,
+                     prioridad=datos.prioridad or (c.criticidad if c else None) or "Media", estado="PENDIENTE", origen="app", solicitud=datos.solicitud or None,
                      creador_id=yo.id, creador_nombre=yo.nombre, creado_en=datetime.now(timezone.utc))
     db.add(e)
     db.flush()
     db.refresh(e)
     if datos.nivel == "FABRICA":
         e.fabrica, e.fabrica_caso = datos.fabrica, datos.fabrica_caso or None
-    esc.mover(db, e, yo, datos.nivel, f"Escalado a {NIVEL[datos.nivel]} desde {c.numero}", para, inicial=True)
+    esc.mover(db, e, yo, datos.nivel, f"Escalado a {NIVEL[datos.nivel]} desde {c.numero}" if c else f"Escalado a {NIVEL[datos.nivel]}: {datos.tipo[0].lower()}{datos.tipo[1:]}", para, inicial=True)
     esc.en_caso(db, e, yo, f"Escalado a {NIVEL[datos.nivel]}: {e.numero}")
     if datos.nivel != "FABRICA":
         avisos.escalamiento_nuevo(db, e)
@@ -287,8 +302,8 @@ def comentar(eid: int, datos: TextoIn, db: Session = Depends(get_db), yo: Usuari
 @router.post("/{eid}/resolver", response_model=EscalamientoDetalle)
 def resolver(eid: int, datos: TextoIn, db: Session = Depends(get_db), yo: Usuario = Depends(VER)):
     e = _gestiona(db, eid, yo)
-    if not e.caso_id:
-        raise HTTPException(409, "Enlácelo primero con su alerta (WX…): la conclusión queda en ella")
+    if not e.caso_id and not e.tipo:
+        raise HTTPException(409, "Enlácelo primero con su alerta (WX…) o indique que es otra solicitud")
     if not e.atiende_nombre:
         _tomar(db, e, yo)
     e.estado, e.conclusion, e.resuelto_en = "RESUELTO", datos.texto, datetime.now(timezone.utc)
@@ -300,7 +315,7 @@ def resolver(eid: int, datos: TextoIn, db: Session = Depends(get_db), yo: Usuari
 
 @router.post("/{eid}/enlazar", response_model=EscalamientoDetalle)
 def enlazar(eid: int, datos: EnlaceIn, db: Session = Depends(get_db), yo: Usuario = Depends(VER)):
-    """Para los que llegan de GLPI sin un número de alerta que sirva. Cambiar un enlace ya hecho es de los revisores."""
+    """Para los que llegan de GLPI sin un número de alerta que sirva y las solicitudes que sí eran de una alerta. Cambiar un enlace ya hecho es de los revisores."""
     e = _uno(db, eid, True)
     if e.caso_id and (e.origen != "glpi" or not tiene(yo, "casos.revisar")):
         raise HTTPException(409, f"{e.numero} ya está enlazado con {e.caso_numero}")
@@ -314,8 +329,40 @@ def enlazar(eid: int, datos: EnlaceIn, db: Session = Depends(get_db), yo: Usuari
         return _salida(e, yo, EscalamientoDetalle)
     if e.caso_id:
         esc.en_caso(db, e, yo, f"{e.numero} se enlazó con otra alerta: {c.numero}")
+    era = f" (era: {e.tipo[0].lower()}{e.tipo[1:]})" if e.tipo else ""
+    if not e.cliente:    # sin cliente nadie pudo elegir qué se le envía a este
+        _sin_respuesta(e)
     esc.enlazar(db, e, c, yo)
-    esc.nota(db, e, yo, "estado", f"Enlazado con {c.numero}", True)
+    esc.nota(db, e, yo, "estado", f"Enlazado con {c.numero}{era}", True)
+    return _cerrar(db, e, yo)
+
+
+def _sin_respuesta(e: Escalamiento):
+    """Al cambiar de cliente se descarta lo preparado para enviar: ni el texto ni los archivos pasan a otro."""
+    e.respuesta = e.respuesta_por = None
+    for a in e.adjuntos:
+        a.incluir = False
+
+
+@router.post("/{eid}/solicitud", response_model=EscalamientoDetalle)
+def solicitud(eid: int, datos: SolicitudIn, db: Session = Depends(get_db), yo: Usuario = Depends(VER)):
+    """No es de una alerta: indica qué es y de qué cliente (o interna). También corrige el tipo o el cliente mientras esté abierto."""
+    e = _abierto(db, eid)
+    if e.caso_id:
+        raise HTTPException(409, f"{e.numero} es de la alerta {e.caso_numero}")
+    if e.tipo and yo.id != e.creador_id and not esc.gestiona(e, yo):
+        raise HTTPException(403, "Lo corrige quien lo creó o el nivel que lo tiene")
+    if datos.cliente_id != e.cliente_id:
+        if e.cliente_id and e.glpi_ticket_id:
+            raise HTTPException(409, f"Su ticket de GLPI ya está en la entidad de {e.cliente.codigo}: no se puede cambiar de cliente")
+        _sin_respuesta(e)
+    _cliente(db, datos.tipo, datos.cliente_id)
+    if (e.tipo, e.cliente_id) == (datos.tipo, datos.cliente_id):
+        return _salida(e, yo, EscalamientoDetalle)
+    e.tipo, e.cliente_id, e.sin_enlace = datos.tipo, datos.cliente_id, None
+    db.flush()
+    db.refresh(e, ["cliente_entidad"])
+    esc.nota(db, e, yo, "estado", f"Es una solicitud sin alerta: {datos.tipo} · {e.cliente.codigo if e.cliente else 'interna, sin cliente'}", True)
     return _cerrar(db, e, yo)
 
 
@@ -335,10 +382,12 @@ def reabrir(eid: int, datos: TextoIn, db: Session = Depends(get_db), yo: Usuario
     if e.caso and e.caso.anulado_en:
         raise HTTPException(409, f"{e.caso_numero} está anulado")
     esc.marcar_reapertura(db, e)
-    e.estado, e.solicitud = "PENDIENTE", datos.texto
+    e.estado = "PENDIENTE"
+    if e.cliente:    # en una interna no hay cliente: queda en la conversación
+        e.solicitud = datos.texto
     e.atiende_id = e.atiende_nombre = e.tomado_en = e.para_id = e.para_nombre = None
     esc.nota(db, e, yo, "reabierto", datos.texto, True)
-    esc.en_caso(db, e, yo, f"{e.numero} reabierto por respuesta del cliente: {datos.texto}")
+    esc.en_caso(db, e, yo, f"{e.numero} reabierto por respuesta del cliente: {datos.texto}")    # las solicitudes no tienen caso
     avisos.escalamiento_nuevo(db, e, reabre=yo.nombre)
     return _cerrar(db, e, yo)
 
@@ -405,8 +454,10 @@ def quitar(eid: int, aid: int, db: Session = Depends(get_db), yo: Usuario = Depe
 # ------------------------------------------------------------------ respuesta al cliente
 def _para_responder(db: Session, eid: int, bloquear: bool = False) -> Escalamiento:
     e = _uno(db, eid, bloquear)
-    if not e.caso_id:
-        raise HTTPException(409, "Enlácelo primero con su alerta (WX…): de ella salen el cliente y sus destinatarios")
+    if not e.caso_id and not e.tipo:
+        raise HTTPException(409, "Enlácelo primero con su alerta (WX…) o indique que es otra solicitud: de ahí salen el cliente y sus destinatarios")
+    if not e.cliente:
+        raise HTTPException(409, f"{e.numero} es interno: no tiene un cliente al cual responder")
     return e
 
 
@@ -448,4 +499,4 @@ def generar_respuesta(eid: int, confirmar: bool = False, db: Session = Depends(g
     esc.nota(db, e, yo, "correo", f"{texto}\n\n{e.respuesta}")
     db.commit()
     return Response(contenido, media_type="message/rfc822",
-                    headers={"Content-Disposition": f'attachment; filename="{e.caso_numero}_{e.cliente.codigo}_respuesta.eml"'})
+                    headers={"Content-Disposition": f'attachment; filename="{e.caso_numero or e.numero}_{e.cliente.codigo}_respuesta.eml"'})
