@@ -410,7 +410,7 @@ def cargar_casos(db: Session, ws, servicio_defecto: str, clientes, analistas, mo
         escalados = db.scalar(select(func.count(func.distinct(Escalamiento.caso_id))).join(Caso, Caso.id == Escalamiento.caso_id)
                               .where(Caso.origen == "migracion"))
         if escalados:
-            raise ErrorImportacion(f"No se puede reemplazar: {escalados} caso(s) importados tienen escalamientos a N2 y se "
+            raise ErrorImportacion(f"No se puede reemplazar: {escalados} caso(s) importados tienen escalamientos y se "
                                    "perdería el enlace. Use «Solo agregar nuevos» o «Actualizar»")
         anulados = db.scalar(select(func.count()).select_from(Caso).where(Caso.origen == "migracion", Caso.anulado_en.is_not(None)))
         if anulados:

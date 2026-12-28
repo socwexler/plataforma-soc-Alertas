@@ -17,6 +17,7 @@ def _usos(db: Session, uid: int | None = None) -> dict[int, str]:
     for col, uno, varios in ((Caso.analista_id, "caso", "casos"), (Seguimiento.autor_id, "seguimiento", "seguimientos"),
                              (Importacion.usuario_id, "importación", "importaciones"),
                              (Escalamiento.creador_id, "escalamiento", "escalamientos"), (Escalamiento.atiende_id, "escalamiento atendido", "escalamientos atendidos"),
+                             (Escalamiento.para_id, "escalamiento dirigido", "escalamientos dirigidos"), (Escalamiento.escala_id, "escalamiento pasado", "escalamientos pasados"),
                              (EscalamientoNota.autor_id, "nota de escalamiento", "notas de escalamiento")):
         q = select(col, func.count()).where(col.is_not(None)).group_by(col)
         for i, n in db.execute(q.where(col == uid) if uid else q):

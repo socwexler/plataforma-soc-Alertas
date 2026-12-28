@@ -69,8 +69,8 @@ export default function Layout() {
             <NavLink to="/casos?revision=PENDIENTE" className={() => (en("/casos", "revision=PENDIENTE") ? "active" : "")}><Icono n="revisar" />Por revisar
               {pend.por_revisar > 0 && <span className="cuenta">{pend.por_revisar}</span>}</NavLink>
           )}
-          {puede("casos.crear") && <NavLink to="/escalamientos"><Icono n="escalar" />Escalamientos N2
-            {pend.escalamientos > 0 && <span className="cuenta" title={puede("casos.revisar") ? "Sin tomar" : "Suyos devueltos o con algo del N2 sin leer"}>{pend.escalamientos}</span>}</NavLink>}
+          {puede("escalamientos.ver") && <NavLink to="/escalamientos"><Icono n="escalar" />Escalamientos
+            {pend.escalamientos > 0 && <span className="cuenta" title={`${puede("escalamientos.todos") ? "Sin tomar" : "Sin tomar en su nivel"}, o suyos sin leer o por responder`}>{pend.escalamientos}</span>}</NavLink>}
           {puede("casos.crear") && <NavLink to="/calidad"><Icono n="calidad" />{puede("calidad.ver") ? "Gestión de calidad" : "Mi calidad"}
             {pend.mi_calidad > 0 && <span className="cuenta" title="Comentarios de calidad sin ver">{pend.mi_calidad}</span>}</NavLink>}
           {puede("kb.ver") && <NavLink to="/conocimiento"><Icono n="kb" />Base de conocimiento</NavLink>}
@@ -89,7 +89,7 @@ export default function Layout() {
         </div>
       </aside>
       <main className="principal"><Outlet /></main>
-      {puede("casos.crear") && <Novedades lista={pend.novedades || []} oculto={pathname === "/escalamientos"} />}
+      {puede("escalamientos.ver") && <Novedades lista={pend.novedades || []} oculto={pathname === "/escalamientos"} />}
     </div>
   );
 }

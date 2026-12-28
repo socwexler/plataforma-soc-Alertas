@@ -86,7 +86,7 @@ with SessionLocal() as db:
         "f_tipo": cf and cf.data_type, "f_valor": cf and cf.value, "comentario": cc and cc.value, "fecha_fmt": cd and cd.number_format}, default=str))
 `;
 const rv = JSON.parse(dk("exec", "-e", "PYTHONPATH=/srv", "soc-prueba-api-1", "python", "-c", REVISAR, mes, c1.numero).trim());
-ver("hojas", rv.hojas.join() === "BITACORA,ANULADOS", rv.hojas);
+ver("hojas", rv.hojas.filter((x) => x !== "BITACORA NOC").join() === "BITACORA,ANULADOS", rv.hojas);   // la del NOC solo sale si otra prueba dejó casos NOC en el mes
 ver("encabezado en la fila 5 con las columnas de la bitácora", rv.fila_enc === 5 && rv.enc[1] === "Numero de reporte" && rv.enc[19] === "Comentario N2" && rv.enc.length === 20, rv.enc);
 ver("la importación lee todas las filas vigentes", rv.leidos === rv.vigentes && rv.leidos > 0, [rv.leidos, rv.vigentes]);
 ver("ida y vuelta: los datos coinciden con la plataforma", rv.n_distintos === 0, rv.distintos);

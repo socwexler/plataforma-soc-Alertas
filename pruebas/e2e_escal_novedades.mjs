@@ -15,7 +15,7 @@ const c = (await j(A, "/clientes", "POST", { codigo: "ENA", nombre: "Novedades E
 const w = (await j(T.N1, "/casos", "POST", { servicio: "SOC", cliente_id: c.id, alerta: "Intentos fallidos", criticidad: "Alta", resumen_ejecutivo: "x", analisis: "x", acciones_recomendadas: "x", fecha_evento: new Date(Date.now() - 600e3).toISOString() }))[1];
 const E = (t, id, que, d) => j(t, `/escalamientos/${id}/${que}`, "POST", d), pend = async (t) => (await j(t, "/casos/pendientes"))[1], abrir = async (t, id) => (await j(t, "/escalamientos/" + id))[1];
 const lista = async (t, v = "todos") => (await j(t, `/escalamientos?vista=${v}&cliente_id=${c.id}`))[1], nov = async (t, id) => (await pend(t)).novedades.find((x) => x.id === id)?.novedad ?? null;
-const crear = async (t = T.N1) => (await j(t, "/escalamientos", "POST", { caso_id: w.id, motivo: "Validar el origen de los intentos" }))[1];
+const crear = async (t = T.N1, nivel = "N2") => (await j(t, "/escalamientos", "POST", { caso_id: w.id, nivel, motivo: "Validar el origen de los intentos" }))[1];
 
 // ---------- lo que avisa y lo que no
 const e = await crear(); let p = await pend(T.N1); ver("recién escalado: nada", p.escalamientos === 0 && p.novedades.length === 0, p);
@@ -41,7 +41,7 @@ await E(T.N1B, e.id, "reabrir", { texto: "El cliente volvió a escribir" }); ver
 await E(T.N2, e.id, "comentar", { texto: "Lo miro de nuevo" }); r = (await E(T.N1, e.id, "comentar", { texto: "Gracias" }))[1]; ver("si quien escaló escribe, lo tiene abierto", (await nov(T.N1, e.id)) === null && r.novedad === null, r);
 
 // ---------- un N2 que escala también recibe lo que hace otro, no lo suyo
-const e2 = await crear(T.N2); await E(T.N2, e2.id, "comentar", { texto: "Nota propia" }); ver("lo propio no avisa", (await nov(T.N2, e2.id)) === null); await E(A, e2.id, "resolver", { texto: "Listo por otro" }); ver("lo de otro revisor sí", (await nov(T.N2, e2.id)) === "resuelto");
+const e2 = await crear(T.N2, "N3"); await E(T.N2, e2.id, "comentar", { texto: "Nota propia" }); ver("lo propio no avisa", (await nov(T.N2, e2.id)) === null); await E(A, e2.id, "resolver", { texto: "Listo por otro" }); ver("lo de otro revisor sí", (await nov(T.N2, e2.id)) === "resuelto");
 
 // ---------- lo que se hace en GLPI
 const conf = (valores) => j(A, "/config/glpi", "PUT", { valores, borrar: [] });

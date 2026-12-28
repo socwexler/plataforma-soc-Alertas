@@ -136,7 +136,7 @@ function Equipo({ x }) {
     <div className="datos">
       <Dato valor={num(r.personas)} nombre={r.personas === 1 ? "persona reportó casos" : "personas reportaron casos"} delta={a && a.personas !== r.personas && <em>antes {a.personas}</em>} />
       <Dato valor={r.personas ? num(r.total / r.personas) : "—"} nombre="casos por persona" delta={a && a.personas > 0 && <Delta v={cambio(r.total / r.personas, a.total / a.personas)} />} ayuda={`${un(r.total / (p.fin - p.ini + 1))} casos por día en promedio`} />
-      <Dato valor={desde(D.escalamientos) ? "—" : num(es.length)} nombre="escalamientos de N1 a N2" ayuda={desde(D.escalamientos) || (es.length ? `${es.filter((e) => e.estado === "RESUELTO").length} resueltos` : "registrados en la plataforma")} />
+      <Dato valor={desde(D.escalamientos) ? "—" : num(es.length)} nombre="escalamientos entre niveles" ayuda={desde(D.escalamientos) || (es.length ? `${es.filter((e) => e.estado === "RESUELTO").length} resueltos` : "registrados en la plataforma")} />
       <Dato valor={num(ca.length)} nombre="casos con evaluación de calidad" ayuda={ca.length ? `${ca.filter((c) => c.nivel === 0).length} conformes` : "registrados en la plataforma"} />
     </div></div>;
 }

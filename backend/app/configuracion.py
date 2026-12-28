@@ -68,7 +68,7 @@ GRUPOS: dict[str, dict] = {
         C("avisos_agrupar_min", "Agrupar los casos por revisar cada (minutos)", "entero", min=0, max=240),
         C("aviso_devuelto", "Avisar al analista cuando le devuelven un caso o le dejan comentarios de calidad", "si_no", ayuda="Al correo del usuario. Si no tiene, solo se avisa del caso devuelto, a los destinatarios y sin la observación"),
         C("aviso_glpi", "Avisar si falla GLPI", "si_no"),
-        C("aviso_escalamientos", "Avisar cuando llega un escalamiento a N2 y cuando el N2 lo devuelve o lo resuelve", "si_no", ayuda="El de llegada, a los destinatarios; los otros, al correo de quien lo escaló"),
+        C("aviso_escalamientos", "Avisar cuando llega un escalamiento y cuando piden información o lo resuelven", "si_no", ayuda="El de llegada, a la persona a la que se dirige, a los del nivel (N3 y Especialistas) o a los destinatarios; los otros, a quien lo escaló"),
         C("aviso_alerta_sin_tomar", "Avisar si una alerta de GLPI supera su SLA sin que nadie la tome", "si_no"),
     ]},
     "glpi": {"titulo": "GLPI", "url": ("glpi_url",), "campos": [
@@ -93,10 +93,14 @@ GRUPOS: dict[str, dict] = {
         C("glpi_alertas_texto", "Alertas: texto en el título", "texto", opcional=True, ayuda="p. ej. FortiSIEM"),
         C("glpi_alertas_minutos", "Alertas: buscar cada (minutos)", "entero", min=1, max=60),
         C("glpi_alertas_dias", "Alertas: traer tickets de los últimos (días)", "entero", min=1, max=30),
-        C("glpi_escal_activo", "Conectar los escalamientos a N2 con GLPI", "si_no", ayuda="Crea un ticket por cada escalamiento y trae los que el N1 cree en GLPI; se reconocen por el texto o por la categoría"),
-        C("glpi_escal_texto", "Escalamientos: texto en el título", "texto", opcional=True, ayuda="los que se crean en GLPI deben llevarlo, con el número de la alerta: «Escalamiento N2 [WX1234] …»"),
+        C("glpi_escal_activo", "Conectar los escalamientos con GLPI", "si_no", ayuda="Crea un ticket por cada escalamiento y trae los que se creen en GLPI; se reconocen por el texto o por la categoría"),
+        C("glpi_escal_texto", "Escalamientos: texto en el título", "texto", opcional=True, ayuda="los que se crean en GLPI deben llevarlo, con el número de la alerta: «Escalamiento N2 [WX1234] …». Si termina en N2, también se reconocen N1, N3 y Especialista"),
         C("glpi_escal_categoria_id", "Escalamientos: ID de la categoría ITIL", "entero", opcional=True, min=1, max=10**9),
-        C("glpi_escal_grupo_id", "Escalamientos: ID del grupo al que se asignan", "entero", opcional=True, min=1, max=10**9, ayuda="p. ej. el grupo N2 de GLPI"),
+        C("glpi_escal_grupo_id", "Escalamientos: ID del grupo de N2", "entero", opcional=True, min=1, max=10**9, ayuda="el ticket se asigna al grupo del nivel que lo tiene; vacío = no se cambia"),
+        C("glpi_escal_grupo_n1", "Escalamientos: ID del grupo de N1", "entero", opcional=True, min=1, max=10**9),
+        C("glpi_escal_grupo_n3", "Escalamientos: ID del grupo de N3", "entero", opcional=True, min=1, max=10**9),
+        C("glpi_escal_grupo_especialista", "Escalamientos: ID del grupo de Especialistas", "entero", opcional=True, min=1, max=10**9),
+        C("glpi_escal_grupo_fabrica", "Escalamientos: ID del grupo de Fábrica", "entero", opcional=True, min=1, max=10**9),
         C("glpi_escal_entidad_id", "Escalamientos: ID de una entidad aparte", "entero", opcional=True, min=1, max=10**9, ayuda="si los clientes entran a GLPI, para que no los vean; vacío = la entidad del cliente"),
         C("glpi_escal_minutos", "Escalamientos: buscar cada (minutos)", "entero", min=1, max=60),
     ]},
@@ -363,7 +367,7 @@ def guardar(db: Session, yo: Usuario, grupo: str, datos: dict, borrar: list[str]
     if grupo == "glpi" and actual("glpi_escal_activo") in (True, "true"):
         texto = str(actual("glpi_escal_texto") or "").strip()
         if not (texto or actual("glpi_escal_categoria_id")):
-            raise ErrorConfig("Para conectar los escalamientos a N2 indique el texto del título o la categoría")
+            raise ErrorConfig("Para conectar los escalamientos indique el texto del título o la categoría")
         if texto and len(texto) < 4:
             raise ErrorConfig("El texto de los escalamientos es muy corto: reconocería otros tickets")
         if actual("glpi_escal_categoria_id") and str(actual("glpi_escal_categoria_id")) in (str(actual("glpi_alertas_categoria_id")), str(actual("glpi_categoria_id"))):

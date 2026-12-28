@@ -42,7 +42,7 @@ ver("un correo guardado no va al cliente", (await E(T.N1, e.id, `adjuntos/${cor.
 ver("otro N1 no lo quita", (await E(T.N1B, e.id, `adjuntos/${cor.id}`, undefined, "DELETE"))[0] === 403); [s, r] = await E(T.N1, e.id, `adjuntos/${cor.id}`, undefined, "DELETE"); ver("quien lo subió sí", s === 200 && r.adjuntos.length === 2 && r.notas.at(-1).texto.startsWith("Quitó cliente.eml"), r);
 
 // ---------- respuesta al cliente
-[s, r] = await j(T.N1, `/escalamientos/${e.id}/respuesta`); ver("propone el texto con la solicitud", s === 200 && !r.guardada && r.cuerpo.includes(wa.numero) && r.cuerpo.includes("¿Pueden confirmar") && r.bloqueos.some((b) => /Falta escribir/.test(b)) && r.advertencias.some((x) => /no ha resuelto/.test(x)), r);
+[s, r] = await j(T.N1, `/escalamientos/${e.id}/respuesta`); ver("propone el texto con la solicitud", s === 200 && !r.guardada && r.cuerpo.includes(wa.numero) && r.cuerpo.includes("¿Pueden confirmar") && r.bloqueos.some((b) => /Falta escribir/.test(b)) && r.advertencias.some((x) => /aún no se ha resuelto/.test(x)), r);
 ver("asunto en el mismo hilo y destinatarios del cliente", r.asunto === `RE: ${wa.numero}_ERA_Acceso desde IP externa` && r.para.join() === "seguridad@era-prueba.com" && r.cc.includes("jefe@era-prueba.com"), [r.asunto, r.para, r.cc]);
 ver("no genera sin guardar", (await eml(T.N1, e.id, "?confirmar=true"))[0] === 409); await E(T.N2, e.id, "resolver", { texto: "La IP es del proveedor de copias.\nNo hay riesgo." });
 [, r] = await j(T.N1, `/escalamientos/${e.id}/respuesta`); ver("resuelto: propone la conclusión del N2", r.cuerpo.includes("La IP es del proveedor de copias.\nNo hay riesgo.") && !r.bloqueos.length && !r.advertencias.length, r);

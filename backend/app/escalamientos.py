@@ -1,4 +1,5 @@
-"""Escalamientos de N1 a N2: cada uno va ligado a la alerta que se reportó al cliente (WX) y, por ella, al cliente.
+"""Escalamientos entre niveles (N1, N2, N3, Especialistas y Fábrica): cada uno va ligado a la alerta que se reportó al cliente
+(WX) y, por ella, al cliente. Un nivel solo lo puede pasar a los que permite la matriz (REGLAS).
 
 Se crean desde el caso o directamente en GLPI (se reconocen por el texto del título o la categoría de Configuración →
 GLPI). Son internos: no cuentan como casos y no van en informes, correos ni presentaciones del cliente.
@@ -12,7 +13,8 @@ import re
 import threading
 from datetime import datetime, timedelta, timezone
 
-from sqlalchemy import func, select
+from sqlalchemy import and_, delete, exists, func, or_, select
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -21,17 +23,20 @@ from .alertas import CRITICIDAD, _clientes, _entero, _fecha, limpiar_ticket_prop
 from .config import settings
 from .db import SessionLocal
 from .glpi import ESTADOS_GLPI, RESUELTOS, ClienteGLPI, ErrorGLPI
-from .models import Alerta, Caso, Consecutivo, Escalamiento, EscalamientoNota, Seguimiento, Usuario
+from .models import NIVELES_ESCAL as NIVEL, Alerta, Caso, Consecutivo, Escalamiento, EscalamientoNota, EscalamientoNovedad, Seguimiento, Usuario
 from .security import tiene
 
 log = logging.getLogger("uvicorn.error")
 
 ABIERTOS = ("PENDIENTE", "EN_ATENCION", "DEVUELTO")
-ETIQUETA = {"PENDIENTE": "Pendiente", "EN_ATENCION": "En atención", "DEVUELTO": "Devuelto al N1", "RESUELTO": "Resuelto"}
+ETIQUETA = {"PENDIENTE": "Pendiente", "EN_ATENCION": "En atención", "DEVUELTO": "Falta información", "RESUELTO": "Resuelto"}
 DIAS = 90                  # antigüedad máxima de los tickets que se traen
 MAX_POR_VEZ = 100
 EN_ESPERA = 4
-NOVEDAD = {"conclusion": "resuelto", "devuelto": "devuelto", "comentario": "comentario", "glpi": "comentario"}    # nota → aviso a quien lo escaló
+# Matriz de derivación (diagrama del usuario, 2026-12-28): a qué niveles puede pasarlo cada uno. Especialistas puede pasarlo a
+# otro especialista (horizontal) y es el único que llega a la fábrica, que es externa: su respuesta la registra un especialista
+REGLAS = {"N1": ("N2", "N3", "ESPECIALISTA"), "N2": ("N1", "N3", "ESPECIALISTA"), "N3": ("N1", "N2", "ESPECIALISTA"),
+          "ESPECIALISTA": ("N1", "N2", "N3", "ESPECIALISTA", "FABRICA"), "FABRICA": ()}
 _ESC = re.compile(r"ESC-\d{4,}")
 _WX = re.compile(r"(?<![A-Za-z0-9])WX\s*-?\s*(NOC)?\s*-?\s*(\d{1,7})(?!\d)", re.I)
 
@@ -49,13 +54,27 @@ def numeros(texto: str | None) -> list[str]:
     return list(dict.fromkeys(f"WX{'NOC' if m[1] else ''}{m[2]}" for m in _WX.finditer(texto or "")))
 
 
+def textos() -> dict[str, str]:
+    """Texto del título por nivel. Si el configurado termina en N2 («Escalamiento N2»), los demás salen de él."""
+    t = (settings.glpi_escal_texto or "").strip()
+    if not t.upper().endswith("N2"):
+        return {"N2": t} if t else {}
+    return {n: t[:-2] + s for n, s in (("N2", t[-2:]), ("N1", "N1"), ("N3", "N3"), ("ESPECIALISTA", "Especialista"))}
+
+
+def nivel_del_titulo(titulo: str | None) -> str | None:
+    return next((n for n, t in textos().items() if t.lower() in (titulo or "").lower()), None)
+
+
+def grupo(nivel: str) -> int | None:
+    return settings.glpi_escal_grupo_id if nivel == "N2" else getattr(settings, f"glpi_escal_grupo_{nivel.lower()}")
+
+
 def es_escalamiento(titulo: str | None, categoria) -> bool:
-    """El ticket es un escalamiento a N2 y no una alerta del SIEM (la bandeja de alertas lo salta)."""
+    """El ticket es un escalamiento y no una alerta del SIEM (la bandeja de alertas lo salta)."""
     if not integrado():
         return False
-    t = settings.glpi_escal_texto
-    return bool((t and t.lower() in (titulo or "").lower())
-                or (settings.glpi_escal_categoria_id and _entero(categoria, 0) == settings.glpi_escal_categoria_id))
+    return bool(nivel_del_titulo(titulo) or (settings.glpi_escal_categoria_id and _entero(categoria, 0) == settings.glpi_escal_categoria_id))
 
 
 def siguiente_numero(db: Session) -> str:
@@ -68,24 +87,125 @@ def siguiente_numero(db: Session) -> str:
     return f"ESC-{c.ultimo:04d}"
 
 
-def _novedad(e: Escalamiento, que: str | None):
-    if que == "comentario" and e.novedad and e.estado in ("DEVUELTO", "RESUELTO"):
-        return    # pesa más saber que lo devolvieron o lo resolvieron
-    e.novedad, e.novedad_en = que, datetime.now(timezone.utc) if que else None
+# ------------------------------------------------------------------ niveles
+def nivel_de(u: Usuario) -> str | None:
+    """Nivel de la persona según su rol. Líder y Administrador no tienen uno: actúan en cualquiera."""
+    return u.rol if u.rol in REGLAS else None
+
+
+def gestiona(e: Escalamiento, u: Usuario) -> bool:
+    """Puede tomarlo, resolverlo o pasarlo: quien es del nivel que lo tiene. Lo que está en la fábrica lo siguen los especialistas."""
+    return tiene(u, "escalamientos.todos") or nivel_de(u) == ("ESPECIALISTA" if e.nivel == "FABRICA" else e.nivel)
+
+
+def destinos(u: Usuario, e: Escalamiento | None = None) -> tuple[str, ...]:
+    if e is None:
+        return REGLAS.get(u.rol) or (("N1", "N2", "N3", "ESPECIALISTA") if tiene(u, "escalamientos.todos") else ())
+    return REGLAS[e.nivel] if e.estado in ABIERTOS and gestiona(e, u) else ()
+
+
+def mover(db: Session, e: Escalamiento, autor: Usuario | str, destino: str, motivo: str, para: Usuario | None = None, inicial: bool = False,
+          publicar: bool = True):
+    """Lo pasa a otro nivel: queda pendiente allá. En la fábrica no hay usuarios: lo sigue atendiendo quien lo pasó."""
+    propio, desde, ahora = isinstance(autor, Usuario), autor.rol if inicial else e.nivel, datetime.now(timezone.utc)
+    antes = (e.atiende_id, e.atiende_nombre)
+    e.nivel, e.nivel_en, e.estado = destino, ahora, "PENDIENTE"
+    e.para_id, e.para_nombre = (para.id, para.nombre) if para else (None, None)
+    e.atiende_id = e.atiende_nombre = e.tomado_en = None
+    if destino == "FABRICA":
+        e.estado, e.tomado_en = "EN_ATENCION", ahora
+        e.atiende_id, e.atiende_nombre = (autor.id, autor.nombre) if propio else antes
+    elif propio:
+        e.escala_id, e.escala_nombre, e.escala_nivel = autor.id, autor.nombre, desde
+    elif antes[1]:    # lo reasignaron en GLPI: no se sabe quién, vale quien lo atendía
+        e.escala_id, e.escala_nombre, e.escala_nivel = *antes, desde
+    olvidar(db, e, "devuelto", "asignado")
+    nota(db, e, autor, "estado" if inicial else "escalado", motivo, publicar and not inicial, de=desde, a=destino)
+    if not inicial:
+        en_caso(db, e, autor, f"{e.numero} pasó de {NIVEL[desde]} a {NIVEL[destino]}" + (f" ({e.fabrica})" if destino == "FABRICA" and e.fabrica else ""))
+        novedad(db, e, participantes(e) - {autor.id if propio else None, e.para_id}, "escalado", autor)
+    if e.para_id:
+        novedad(db, e, {e.para_id}, "asignado", autor)
+
+
+# ------------------------------------------------------------------ avisos en pantalla
+def participantes(e: Escalamiento) -> set[int]:
+    """Quien lo creó y quienes lo han pasado de un nivel a otro."""
+    return {x for x in (e.creador_id, *(n.autor_id for n in e.notas if n.a)) if x}
+
+
+def novedad(db: Session, e: Escalamiento, a: set[int], que: str, por: Usuario | str):
+    """Deja a esas personas un aviso sin leer. Un comentario no reemplaza algo de más peso (que lo resolvieron, por ejemplo)."""
+    ahora, nombre = datetime.now(timezone.utc), (por.nombre if isinstance(por, Usuario) else por)[:120]
+    for uid in sorted(x for x in a if x):
+        s = insert(EscalamientoNovedad).values(escalamiento_id=e.id, usuario_id=uid, que=que, por=nombre, en=ahora)
+        db.execute(s.on_conflict_do_update(index_elements=["escalamiento_id", "usuario_id"], set_={"que": que, "por": nombre, "en": ahora},
+                                           where=(EscalamientoNovedad.que == "comentario") if que == "comentario" else None))
+
+
+def olvidar(db: Session, e: Escalamiento, *que: str, de: int | None = None):
+    """Ya no es cierto (otra persona lo respondió, se reabrió…) o esa persona lo tiene abierto."""
+    f = [EscalamientoNovedad.escalamiento_id == e.id]
+    if que:
+        f.append(EscalamientoNovedad.que.in_(que))
+    if de:
+        f.append(EscalamientoNovedad.usuario_id == de)
+    db.execute(delete(EscalamientoNovedad).where(*f))
+
+
+def sin_leer(yo: Usuario):
+    return exists().where(EscalamientoNovedad.escalamiento_id == Escalamiento.id, EscalamientoNovedad.usuario_id == yo.id)
+
+
+def bandeja(yo: Usuario):
+    """Lo que le corresponde a su nivel: lo que tiene abierto y lo que le devolvieron por falta de información."""
+    n = nivel_de(yo)
+    if not n:
+        return Escalamiento.estado.in_(ABIERTOS)
+    suyos = ("ESPECIALISTA", "FABRICA") if n == "ESPECIALISTA" else (n,)
+    return or_(and_(Escalamiento.estado.in_(ABIERTOS), Escalamiento.nivel.in_(suyos)), and_(Escalamiento.estado == "DEVUELTO", Escalamiento.escala_nivel == n))
+
+
+def pendientes(db: Session, yo: Usuario) -> tuple[int, list[dict]]:
+    """(contador del menú, avisos sin leer): lo que nadie de su nivel ha tomado, lo que le devolvieron y lo que no ha leído."""
+    if not tiene(yo, "escalamientos.ver"):
+        return 0, []
+    nuevo = Escalamiento.estado == "PENDIENTE"
+    if not tiene(yo, "escalamientos.todos"):
+        nuevo &= Escalamiento.nivel == nivel_de(yo)
+    cuantos = db.scalar(select(func.count()).select_from(Escalamiento).where(
+        or_(nuevo, and_(Escalamiento.estado == "DEVUELTO", Escalamiento.escala_id == yo.id), sin_leer(yo))))
+    filas = db.execute(select(Escalamiento, EscalamientoNovedad).join(EscalamientoNovedad, EscalamientoNovedad.escalamiento_id == Escalamiento.id)
+                       .where(EscalamientoNovedad.usuario_id == yo.id).order_by(EscalamientoNovedad.en.desc()).limit(50)).unique()
+    return cuantos, [{"id": e.id, "numero": e.numero, "caso_numero": e.caso_numero, "cliente": e.cliente.codigo if e.cliente else None,
+                      "titulo": e.titulo, "nivel": e.nivel, "novedad": n.que, "por": n.por, "en": n.en} for e, n in filas]
 
 
 def nota(db: Session, e: Escalamiento, autor: Usuario | str, tipo: str, texto: str, publicar: bool = False,
-         seguimiento_id: int | None = None, cuando: datetime | None = None):
+         seguimiento_id: int | None = None, cuando: datetime | None = None, de: str | None = None, a: str | None = None):
+    """Agrega a la conversación y avisa a quien le interesa (los pasos de nivel los avisa `mover`)."""
     propio = isinstance(autor, Usuario)
     n = EscalamientoNota(autor_id=autor.id if propio else None, autor_nombre=(autor.nombre if propio else autor)[:120],
-                         tipo=tipo, texto=texto, por_publicar=publicar and integrado(), glpi_seguimiento_id=seguimiento_id,
+                         tipo=tipo, texto=texto, por_publicar=publicar and integrado(), glpi_seguimiento_id=seguimiento_id, de=de, a=a,
                          creado_en=cuando or datetime.now(timezone.utc))
     e.notas.append(n)
-    if e.creador_id:
-        if (propio and autor.id == e.creador_id) or tipo in ("respuesta", "reabierto"):
-            _novedad(e, None)    # quien lo escaló lo tiene abierto, u otro analista ya lo atendió por él
-        elif tipo in NOVEDAD and (not propio or tiene(autor, "casos.revisar")):
-            _novedad(e, NOVEDAD[tipo])
+    yo = autor.id if propio else None
+    if yo:
+        olvidar(db, e, de=yo)    # lo tiene abierto
+    if tipo == "respuesta":      # la pudo dar otro analista, por los turnos
+        olvidar(db, e, "devuelto")
+        novedad(db, e, {e.atiende_id} - {yo}, "respondido", autor)
+    elif tipo == "reabierto":
+        olvidar(db, e, "resuelto")
+    elif tipo == "devuelto":
+        novedad(db, e, {e.escala_id} - {yo}, "devuelto", autor)
+    elif tipo == "conclusion":
+        novedad(db, e, participantes(e) - {yo}, "resuelto", autor)
+    elif tipo in ("comentario", "glpi", "fabrica"):
+        quienes = (participantes(e) | {e.atiende_id}) - {yo, None}
+        if propio and yo != e.atiende_id and quienes:    # un compañero del mismo nivel que ayuda en el turno no es una novedad
+            quienes = set(db.scalars(select(Usuario.id).where(Usuario.id.in_(quienes), Usuario.rol != autor.rol)))
+        novedad(db, e, quienes, "comentario", autor)
     return n
 
 
@@ -99,7 +219,7 @@ def en_caso(db: Session, e: Escalamiento, autor: Usuario | str, texto: str):
 
 def enlazar(db: Session, e: Escalamiento, c: Caso, autor: Usuario | str):
     e.caso_id, e.caso, e.cliente_id, e.sin_enlace = c.id, c, None, None    # desde aquí el cliente es el de la alerta
-    en_caso(db, e, autor, f"Escalado a N2: {e.numero}" + (f" (ticket GLPI {e.glpi_ticket_id})" if e.glpi_ticket_id else ""))
+    en_caso(db, e, autor, f"Escalado a {NIVEL[e.nivel]}: {e.numero}" + (f" (ticket GLPI {e.glpi_ticket_id})" if e.glpi_ticket_id else ""))
 
 
 def motivo_sin_enlace(e: Escalamiento, c: Caso | None, numero: str) -> str | None:
@@ -151,24 +271,45 @@ def _crear_ticket(g: ClienteGLPI, db: Session, e: Escalamiento):
     if tid is None:
         enlace = f"{settings.url_plataforma}/escalamientos?ver={e.id}" if settings.url_plataforma else None
         filas = [("Escalamiento", e.numero), ("Alerta reportada", c.numero), ("Cliente", f"{c.cliente.codigo} - {c.cliente.nombre}"),
-                 ("Alerta", c.alerta), ("Prioridad", e.prioridad), ("Lo escala", e.creador_nombre)]
+                 ("Alerta", c.alerta), ("Prioridad", e.prioridad), ("Lo escala", e.creador_nombre), ("Nivel", NIVEL[e.nivel])]
+        if e.nivel == "FABRICA":
+            filas.append(("Fábrica", " · ".join(x for x in (e.fabrica, e.fabrica_caso and f"caso {e.fabrica_caso}") if x)))
         if c.glpi_ticket_id:
             filas.append(("Ticket de la alerta", str(c.glpi_ticket_id)))
         if e.solicitud:
             filas.append(("Solicitud del cliente", e.solicitud))
-        cuerpo = "".join(f"<p><b>{_html(k)}:</b> {_html(v)}</p>" for k, v in filas) + f"<p><b>Qué necesita del N2:</b><br>{_html(e.motivo)}</p>"
+        cuerpo = "".join(f"<p><b>{_html(k)}:</b> {_html(v)}</p>" for k, v in filas) + f"<p><b>Qué necesita:</b><br>{_html(e.motivo)}</p>"
         if enlace:
             cuerpo += f'<p><a href="{html.escape(enlace)}">Abrir en la plataforma</a></p>'
         extra = {"itilcategories_id": settings.glpi_escal_categoria_id or 0}
-        if settings.glpi_escal_grupo_id:
-            extra["_groups_id_assign"] = settings.glpi_escal_grupo_id
-        texto = settings.glpi_escal_texto or "Escalamiento N2"
+        if grupo(e.nivel):
+            extra["_groups_id_assign"] = grupo(e.nivel)
+        texto = textos().get("ESPECIALISTA" if e.nivel == "FABRICA" else e.nivel) or settings.glpi_escal_texto or "Escalamiento N2"
         tid = g.crear_ticket(f"{texto} {e.numero} [{c.numero}] {c.cliente.codigo} - {' '.join(c.alerta.split())}",
                              cuerpo, entidad, e.prioridad, extra=extra)
     limpiar_ticket_propio(db, tid)
     e.glpi_ticket_id, e.glpi_entidad_id, e.glpi_estado = tid, entidad, g.estado_ticket(tid)
     e.glpi_error = None
     db.commit()
+
+
+def _asignar_grupo(g: ClienteGLPI, tid: int, nivel: str):
+    """Asigna el ticket al grupo del nivel y retira los de los otros niveles. Sin grupo configurado no cambia nada."""
+    quiero = grupo(nivel)
+    if not quiero:
+        return
+    filas = {_entero(x.get("groups_id"), 0): _entero(x.get("id"), 0) for x in g._req("GET", f"/Ticket/{tid}/Group_Ticket", params={"range": "0-49"}) or []
+             if _entero(x.get("type"), 0) == 2}
+    if quiero not in filas:
+        g._req("POST", "/Group_Ticket", json=g._entrada({"tickets_id": tid, "groups_id": quiero, "type": 2}))
+    for x in {grupo(n) for n in REGLAS} & set(filas) - {quiero}:
+        try:
+            g._req("DELETE", f"/Group_Ticket/{filas[x]}")
+        except ErrorGLPI as err:    # el perfil puede no permitir quitarlo: el del nivel ya quedó asignado
+            log.warning("GLPI no retiró el grupo %s del ticket %s: %s", x, tid, err)
+
+
+PREVIO = {"reabierto": "Reabierto. Respuesta del cliente: ", "fabrica": "Respuesta de la fábrica: "}
 
 
 def publicar(db: Session, e: Escalamiento):
@@ -195,20 +336,23 @@ def publicar(db: Session, e: Escalamiento):
                     for a in [x for x in e.adjuntos if not x.glpi_documento_id]:
                         a.glpi_documento_id = g.subir_documento(tid, a)
                         db.commit()
+                if actual not in RESUELTOS and any(x.por_publicar and x.tipo in ("escalado", "fabrica", "reabierto") for x in e.notas):
+                    _asignar_grupo(g, tid, e.nivel)
                 ultima = next((x for x in reversed(e.notas) if x.tipo == "conclusion"), None)
                 for n in [x for x in e.notas if x.por_publicar]:
                     if n is ultima and e.estado == "RESUELTO":
                         if actual not in RESUELTOS:
-                            g.resolver_ticket(tid, f"<p>{_html(n.texto)}</p><p>{_html(n.autor_nombre)}, N2 (plataforma SOC)</p>")
+                            g.resolver_ticket(tid, f"<p>{_html(n.texto)}</p><p>{_html(n.autor_nombre)}, {NIVEL[e.nivel]} (plataforma SOC)</p>")
                     else:
-                        previo = "Reabierto. Respuesta del cliente: " if n.tipo == "reabierto" else ""
+                        previo = f"Escalado de {NIVEL.get(n.de, n.de)} a {NIVEL[n.a]}: " if n.tipo == "escalado" else PREVIO.get(n.tipo, "")
                         r = g._req("POST", "/ITILFollowup", json=g._entrada({"itemtype": "Ticket", "items_id": tid,
                                    "content": f"<p><b>{_html(n.autor_nombre)}:</b> {previo}{_html(n.texto)}</p>"}))
                         n.glpi_seguimiento_id = _entero((r or {}).get("id"), None) if isinstance(r, dict) else None
                     n.por_publicar = False
                     db.commit()    # uno por uno: si falla el siguiente, este no se repite
                 actual = g.estado_ticket(tid)
-                destino = {"EN_ATENCION": 2, "DEVUELTO": EN_ESPERA, "PENDIENTE": 2 if actual == EN_ESPERA else None}.get(e.estado)
+                destino = {"EN_ATENCION": EN_ESPERA if e.nivel == "FABRICA" else 2, "DEVUELTO": EN_ESPERA,
+                           "PENDIENTE": 2 if actual == EN_ESPERA else None}.get(e.estado)
                 if destino and actual != destino and actual not in RESUELTOS:
                     actual = g.cambiar_estado(tid, destino)
                     if actual != destino:
@@ -264,13 +408,13 @@ def marcar_reapertura(db: Session, e: Escalamiento):
         nota(db, e, e.respuesta_por or "Plataforma", "correo", f"Respuesta que se había preparado:\n{e.respuesta}")
     e.resuelto_en = e.conclusion = e.respuesta = e.respuesta_por = None
     e.reabierto_en, e.reaperturas = datetime.now(timezone.utc), (e.reaperturas or 0) + 1
+    e.nivel_en, e.nivel = e.reabierto_en, "ESPECIALISTA" if e.nivel == "FABRICA" else e.nivel    # vuelve a quien lo resolvió
     for a in e.adjuntos:    # los que ya se enviaron no van otra vez en la siguiente respuesta
         a.incluir = False
 
 
 def _reabrir(db: Session, e: Escalamiento):
-    if e.novedad != "comentario":
-        _novedad(e, None)    # ya no está resuelto ni devuelto
+    olvidar(db, e, "resuelto", "devuelto")
     if e.estado == "RESUELTO":
         marcar_reapertura(db, e)
         e.tomado_en = e.reabierto_en if e.atiende_nombre else None
@@ -285,7 +429,7 @@ def _leer(g: ClienteGLPI, db: Session, e: Escalamiento, q: _Quien):
     segs = g._req("GET", f"/Ticket/{tid}/ITILFollowup", params={"range": "0-499"}) or []
     est = _entero(t.get("status"), 1)
     ahora = datetime.now(timezone.utc)
-    # GLPI asigna como técnico a quien crea el ticket: ese no es el N2 que lo atiende
+    # GLPI asigna como técnico a quien crea el ticket: ese no es quien lo atiende
     crearon = {_entero(p.get("users_id"), 0) for p in personas if _entero(p.get("type"), 0) == 1} | {_entero(t.get("users_id_recipient"), 0), q.propio}
     tecs = [_entero(p.get("users_id"), 0) for p in personas if _entero(p.get("type"), 0) == 2]
     tec = next((x for x in tecs if x and x not in crearon), None)
@@ -315,17 +459,19 @@ def _leer(g: ClienteGLPI, db: Session, e: Escalamiento, q: _Quien):
                     e.atiende_id, e.atiende_nombre = u.id if u else None, nombre
                 nota(db, e, u or nombre, "conclusion", e.conclusion)
                 en_caso(db, e, u or nombre, f"{e.numero} resuelto en GLPI por {nombre}: {e.conclusion}")
-                avisos.escalamiento_cambio(db, e, "resuelto")
+                avisos.escalamiento_cambio(db, e, "resuelto", sorted(participantes(e) - {u.id if u else None}))
         elif est == EN_ESPERA:
-            if antes != EN_ESPERA and e.estado != "DEVUELTO":
+            if antes != EN_ESPERA and e.estado != "DEVUELTO" and e.nivel != "FABRICA":    # con la fábrica es lo normal
                 e.estado = "DEVUELTO"
-                _novedad(e, "devuelto" if e.creador_id else None)
-                avisos.escalamiento_cambio(db, e, "devuelto")
+                novedad(db, e, {e.escala_id}, "devuelto", "GLPI")
+                avisos.escalamiento_cambio(db, e, "devuelto", [e.escala_id] if e.escala_id else [])
         else:
             if (e.estado == "RESUELTO" and antes in RESUELTOS) or (e.estado == "DEVUELTO" and antes == EN_ESPERA):
                 _reabrir(db, e)
-            if tec and tecnico != e.glpi_tecnico and e.estado in ("PENDIENTE", "EN_ATENCION"):
+            if tec and tecnico != e.glpi_tecnico and e.estado in ("PENDIENTE", "EN_ATENCION") and e.nivel != "FABRICA":
                 u, nombre = q.usuario(db, tec)
+                if u and nivel_de(u) != e.nivel and nivel_de(u) in REGLAS[e.nivel]:    # se lo asignaron a alguien de otro nivel
+                    mover(db, e, "GLPI", nivel_de(u), f"En GLPI se le asignó a {nombre}", publicar=False)
                 e.estado, e.atiende_id, e.atiende_nombre = "EN_ATENCION", u.id if u else None, nombre
                 e.tomado_en = e.tomado_en or ahora
         if e.estado != previo and e.estado != "RESUELTO":
@@ -345,7 +491,7 @@ def _buscar(g: ClienteGLPI, desde: datetime) -> list[int]:
     from zoneinfo import ZoneInfo
     fecha = desde.astimezone(ZoneInfo(settings.zona_horaria)).strftime("%Y-%m-%d %H:%M:%S")
     ids: dict[int, None] = {}
-    for campo, tipo, valor in ((1, "contains", settings.glpi_escal_texto), (7, "equals", settings.glpi_escal_categoria_id)):
+    for campo, tipo, valor in (*((1, "contains", t) for t in textos().values()), (7, "equals", settings.glpi_escal_categoria_id)):
         if not valor:
             continue
         p = {"forcedisplay[0]": 2, "sort": 15, "order": "ASC", "range": "0-499"}
@@ -377,12 +523,13 @@ def _nuevo(g: ClienteGLPI, db: Session, tid: int, mapa: dict[int, int], q: _Quie
     contenido = texto_plano(t.get("content"))
     e = Escalamiento(numero=siguiente_numero(db), titulo=titulo, motivo=contenido or titulo, estado="PENDIENTE", origen="glpi",
                      prioridad=CRITICIDAD.get(_entero(t.get("urgency"), 3), "Media"), creador_id=u.id if u else None,
-                     creador_nombre=nombre, glpi_ticket_id=tid, glpi_entidad_id=entidad,
+                     creador_nombre=nombre, nivel=nivel_del_titulo(t.get("name")) or "N2", nivel_en=_fecha(t.get("date")) or datetime.now(timezone.utc),
+                     escala_id=u.id if u else None, escala_nombre=nombre, escala_nivel=u.rol if u else "N1", glpi_ticket_id=tid, glpi_entidad_id=entidad,
                      cliente_id=None if entidad == settings.glpi_escal_entidad_id else mapa.get(entidad), creado_en=_fecha(t.get("date")))
     db.add(e)
     db.flush()
     db.refresh(e)
-    nota(db, e, u or nombre, "estado", f"Creado en GLPI (ticket {tid})")
+    nota(db, e, u or nombre, "estado", f"Creado en GLPI (ticket {tid})", de=e.escala_nivel, a=e.nivel)
     _leer(g, db, e, q)
     avisos.escalamiento_nuevo(db, e)
     db.commit()
@@ -444,7 +591,7 @@ def ejecutar() -> dict:
         except Exception as e:  # noqa: BLE001 - se registra y se reintenta en el próximo ciclo
             db.rollback()
             if not _estado["error"]:   # solo al empezar a fallar
-                avisos.falla_glpi(db, f"Escalamientos a N2: {e}")
+                avisos.falla_glpi(db, f"Escalamientos: {e}")
                 db.commit()
             _estado["error"] = str(e)
             log.warning("Búsqueda de escalamientos en GLPI falló: %s", e)
@@ -453,7 +600,7 @@ def ejecutar() -> dict:
 
 
 def estado() -> dict:
-    return {"activo": integrado(), "minutos": settings.glpi_escal_minutos, "texto": settings.glpi_escal_texto,
+    return {"activo": integrado(), "minutos": settings.glpi_escal_minutos, "texto": " · ".join(f"«{t}»" for t in textos().values()),
             "ultima": _estado["ultima"], "resultado": _estado["resultado"], "error": _estado["error"]}
 
 

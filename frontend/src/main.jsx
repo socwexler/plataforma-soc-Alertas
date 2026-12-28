@@ -36,12 +36,12 @@ function Rutas() {
       {puede("informes.ver") && <Route path="informes/:id/presentacion" element={<Presentacion />} />}
       {puede("gerencial.ver") && <Route path="gerencial" element={<Suspense fallback={<div className="vacio">Cargando…</div>}><Gerencial /></Suspense>} />}
       <Route element={<Layout />}>
-        <Route index element={puede("tablero.ver") ? <Inicio /> : <Navigate to={puede("casos.crear") ? "/casos/nuevo" : "/casos"} replace />} />
+        <Route index element={puede("tablero.ver") ? <Inicio /> : <Navigate to={puede("casos.crear") ? "/casos/nuevo" : puede("escalamientos.ver") ? "/escalamientos" : "/casos"} replace />} />
         {puede("tablero.ver") && <Route path="tablero" element={<Tablero />} />}
         {puede("tablero.ver") && <Route path="sla" element={<Sla />} />}
         {(puede("calidad.ver") || puede("casos.crear")) && <Route path="calidad" element={<Calidad />} />}
         <Route path="alertas" element={<Alertas />} />
-        <Route path="escalamientos" element={<Escalamientos />} />
+        {puede("escalamientos.ver") && <Route path="escalamientos" element={<Escalamientos />} />}
         <Route path="casos" element={<Casos />} />
         {puede("casos.crear") && <Route path="casos/nuevo" element={<CasoForm />} />}
         <Route path="casos/:id" element={<CasoDetalle />} />

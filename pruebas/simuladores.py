@@ -44,6 +44,7 @@ ENTIDADES: dict[int, dict] = {0: {"id": 0, "name": "Root entity", "entities_id":
                               42: {"id": 42, "name": "Cliente Nieto", "entities_id": 41}}
 # Tickets «del SIEM» en GLPI: /_ticket/<id>/<entidad>/<urgencia>/<estado>/<minutos atrás>/<título>
 TICKETS: dict[int, dict] = {}
+GRUPOS: dict[int, list] = {}      # grupos asignados a cada ticket
 # Tickets que crea la plataforma (siempre el 7001), documentos subidos y vínculos
 PROPIOS: dict[int, dict] = {}
 DOCUMENTOS: dict[int, dict] = {}
@@ -57,7 +58,7 @@ RAIZ_GRAPH = "/v1.0/drives/drive1/root:/"
 SEGUIMIENTOS: dict[int, list[dict]] = {}
 SOLUCIONES: dict[int, list[dict]] = {}
 PERSONAS: dict[int, list[dict]] = {}
-GLPI_USUARIOS = {5: {"id": 5, "name": "es.n1", "firstname": "Eva", "realname": "Niño"}, 6: {"id": 6, "name": "es.n2", "firstname": "", "realname": "Dos"},
+GLPI_USUARIOS = {10: {"id": 10, "name": "ev.n3", "firstname": "", "realname": "Tres"}, 5: {"id": 5, "name": "es.n1", "firstname": "Eva", "realname": "Niño"}, 6: {"id": 6, "name": "es.n2", "firstname": "", "realname": "Dos"},
                  7: {"id": 7, "name": "soc.api", "firstname": None, "realname": None}, 9: {"id": 9, "name": "externo", "firstname": "Persona", "realname": "Externa"}}
 
 
@@ -352,17 +353,33 @@ class Web(BaseHTTPRequestHandler):
             if sol and t and int(e["items_id"]) != 7001:   # GLPI pasa el ticket a resuelto; el 7001 prueba el caso contrario
                 t["status"] = 5
             return self._r(201, json.dumps({"id": i, "message": ""}).encode())
+        if self.path.endswith("/Group_Ticket") and ESTADO["glpi"]:
+            e = json.loads(cuerpo)["input"]
+            i = 1 + max([0, *(x["id"] for l in GRUPOS.values() for x in l)])
+            GRUPOS.setdefault(int(e["tickets_id"]), []).append({"id": i, "tickets_id": e["tickets_id"], "groups_id": e["groups_id"], "type": e["type"]})
+            return self._r(201, json.dumps({"id": i, "message": ""}).encode())
         if self.path.endswith("/Ticket") and ESTADO["glpi"]:
             e = json.loads(cuerpo)["input"]
             if ESTADO["varios"]:
                 i = max([8000, *PROPIOS]) + 1
                 PROPIOS[i] = {"id": i, "users_id_recipient": 7, "date": _ahora_glpi(), "status": 2 if e.get("_groups_id_assign") else 1, **e}
+                if e.get("_groups_id_assign"):
+                    GRUPOS[i] = [{"id": 100000 + i, "tickets_id": i, "groups_id": e["_groups_id_assign"], "type": 2}]
                 if ESTADO["perder"]:
                     ESTADO["perder"] = False
                     return self._r(504, b"<html>gateway timeout</html>")
                 return self._r(201, json.dumps({"id": i, "message": ""}).encode())
             PROPIOS[7001] = {"id": 7001, "status": 1, "content": e["content"]}
         self._r(400 if not ESTADO["glpi"] else 201, b'["ERROR","falla simulada"]' if not ESTADO["glpi"] else b'{"id": 7001}')
+
+    def do_DELETE(self):
+        PETICIONES.append({"ruta": self.path, "metodo": "DELETE", "cuerpo": "", "auth": self.headers.get("Authorization")})
+        if not ESTADO["glpi"] or "/Group_Ticket/" not in self.path:
+            return self._r(400, b'["ERROR","falla simulada"]')
+        i = int(self.path.rsplit("/", 1)[-1])
+        for tid, l in GRUPOS.items():
+            GRUPOS[tid] = [x for x in l if x["id"] != i]
+        self._r(200, b'[{"ok": true}]')
 
     def do_PUT(self):
         cuerpo = self.rfile.read(int(self.headers.get("Content-Length") or 0))
@@ -482,14 +499,14 @@ class Web(BaseHTTPRequestHandler):
         if p == "/_subidos":
             return self._r(200, json.dumps({"archivos": SUBIDOS, "carpetas": sorted(CARPETAS_SP)}).encode())
         if p == "/_glpi":
-            return self._r(200, json.dumps({"propios": PROPIOS, "documentos": DOCUMENTOS, "tickets": TICKETS}).encode())
+            return self._r(200, json.dumps({"propios": PROPIOS, "documentos": DOCUMENTOS, "tickets": TICKETS, "grupos": GRUPOS}).encode())
         if p == "/_entidades":
             return self._r(200, json.dumps(ENTIDADES).encode())
         partes = urlsplit(p).path.split("/")
-        if len(partes) > 3 and partes[-3] == "Ticket" and partes[-1] in ("Ticket_User", "ITILFollowup", "ITILSolution"):
+        if len(partes) > 3 and partes[-3] == "Ticket" and partes[-1] in ("Ticket_User", "ITILFollowup", "ITILSolution", "Group_Ticket"):
             if not ESTADO["glpi"]:
                 return self._r(400, b'["ERROR","falla simulada"]')
-            return self._r(200, json.dumps({"Ticket_User": PERSONAS, "ITILFollowup": SEGUIMIENTOS, "ITILSolution": SOLUCIONES}[partes[-1]].get(int(partes[-2]), [])).encode())
+            return self._r(200, json.dumps({"Ticket_User": PERSONAS, "ITILFollowup": SEGUIMIENTOS, "ITILSolution": SOLUCIONES, "Group_Ticket": GRUPOS}[partes[-1]].get(int(partes[-2]), [])).encode())
         if len(partes) > 2 and partes[-2] == "User":
             u = GLPI_USUARIOS.get(int(partes[-1]))
             return self._r(200, json.dumps(u).encode()) if u else self._r(404, b'["ERROR_ITEM_NOT_FOUND",""]')

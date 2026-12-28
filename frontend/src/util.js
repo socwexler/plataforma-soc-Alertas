@@ -4,7 +4,7 @@ export const ESTADOS = {
   CERRADO: "Cerrado",
 };
 export const CRITICIDADES = ["Crítica", "Alta", "Media", "Baja"];
-export const ROLES = { N1: "Analista N1", N2: "Analista N2", N3: "Especialista N3", LIDER: "Líder SOC", CISO: "CISO", ADMIN: "Administrador" };
+export const ROLES = { N1: "Analista N1", N2: "Analista N2", N3: "Analista N3", ESPECIALISTA: "Especialista", LIDER: "Líder SOC", CISO: "CISO", ADMIN: "Administrador" };
 // Gestión de calidad: evaluación que un revisor hace del caso de un N1, de la mejor a la más seria
 export const NIVELES_CALIDAD = {
   CONFORME: { nombre: "Conforme", ayuda: "El caso está bien reportado." },
@@ -101,5 +101,9 @@ export function infoGlpi(api) {
   return _glpi;
 }
 
-/** Lo que hizo el N2 en un escalamiento y quien lo escaló no ha leído. */
-export const NOVEDADES = { resuelto: "El N2 resolvió", devuelto: "El N2 devolvió", comentario: "El N2 comentó en" };
+/** Niveles de los escalamientos. La fábrica es externa (fabricante o proveedor): no tiene usuarios. */
+export const NIVELES = { N1: "N1", N2: "N2", N3: "N3", ESPECIALISTA: "Especialistas", FABRICA: "Fábrica" };
+export const NIVEL_QUE = { N1: "Primer contacto", N2: "Diagnóstico avanzado", N3: "Ingeniería e infraestructura", ESPECIALISTA: "Consultores y expertos", FABRICA: "Fabricante o proveedor" };
+export const nombreNivel = (n) => NIVELES[n] || ROLES[n] || n;
+/** Lo que pasó en un escalamiento y la persona no ha leído: «Ana resolvió ESC-0001». */
+export const NOVEDADES = { resuelto: "resolvió", devuelto: "pide información en", comentario: "comentó en", escalado: "pasó a otro nivel", asignado: "le escaló", respondido: "respondió en" };

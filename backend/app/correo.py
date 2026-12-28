@@ -212,7 +212,7 @@ _INTERNO = re.compile(r"\bESC-\d+|\bN[123]\b|\bSLA\b")
 
 
 def texto_propuesto(e: Escalamiento) -> str:
-    """Punto de partida: la solicitud del cliente y la conclusión del N2. El analista lo revisa y lo edita."""
+    """Punto de partida: la solicitud del cliente y la conclusión del escalamiento. El analista lo revisa y lo edita."""
     partes = ["Cordial saludo,", f"En respuesta a su solicitud sobre el evento {e.caso.numero} - {' '.join(e.caso.alerta.split())}:"]
     if e.solicitud:
         partes.append(f"Solicitud: {e.solicitud}")
@@ -237,7 +237,7 @@ def preparar_respuesta(db: Session, e: Escalamiento) -> dict:
     if POR_ESCRIBIR in cuerpo:
         d["bloqueos"].append("Falta escribir la respuesta")
     if e.estado != "RESUELTO":
-        d["advertencias"].append("El N2 aún no ha resuelto el escalamiento")
+        d["advertencias"].append("El escalamiento aún no se ha resuelto")
     for x in dict.fromkeys(_INTERNO.findall(cuerpo)):
         d["advertencias"].append(f"El texto menciona «{x}», que es de uso interno")
     previo = next((n for n in reversed(e.notas) if n.tipo in ("correo", "reabierto")), None)

@@ -123,7 +123,7 @@ export function puntos(D, filas, antes, p, { cli = null } = {}) {
   const sr = 100 - pct(r.retro, r.total);
   if (sr >= 40) pon("atencion", 55, "resumen", `${txtPct(sr)} de los casos sin respuesta del cliente`, `${num(r.total - r.retro)} casos siguen «Sin retroalimentación».`);
   const ab = D.escalamientos.filter((e) => e.estado !== "RESUELTO" && (cli === null || e.cli === cli)).length;
-  if (ab >= 5) pon("atencion", 50, "equipo", `${plural(ab, "escalamiento a N2 abierto", "escalamientos a N2 abiertos")}`, "Estado a hoy.");
+  if (ab >= 5) pon("atencion", 50, "equipo", `${plural(ab, "escalamiento interno abierto", "escalamientos internos abiertos")}`, "Estado a hoy.");
   const orden = { riesgo: 2, atencion: 1, bien: 0 };
   l.sort((x, y) => orden[y.nivel] - orden[x.nivel] || y.peso - x.peso);
   // caben seis: la mejor noticia siempre entre ellos, para que el balance sea justo

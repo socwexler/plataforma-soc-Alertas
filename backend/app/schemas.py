@@ -4,7 +4,8 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-Rol = Literal["N1", "N2", "N3", "LIDER", "CISO", "ADMIN"]
+Rol = Literal["N1", "N2", "N3", "ESPECIALISTA", "LIDER", "CISO", "ADMIN"]
+Nivel = Literal["N1", "N2", "N3", "ESPECIALISTA", "FABRICA"]
 Revision = Literal["PENDIENTE", "REVISADO", "OBSERVADO"]
 Servicio = Literal["SOC", "NOC"]
 Criticidad = Literal["Crítica", "Alta", "Media", "Baja"]
@@ -409,16 +410,34 @@ class AlertaOut(ORM):
     minutos: int | None = None      # en espera (pendientes) o hasta el reporte (reportadas)
 
 
-class EscalamientoIn(BaseModel):
-    caso_id: int
+class PaseIn(BaseModel):
+    """Pasar un escalamiento a otro nivel (los permitidos salen de la matriz)."""
+    nivel: Nivel = "N2"
     motivo: str = Field(min_length=10, max_length=8000)
-    prioridad: Criticidad | None = None    # vacía: la criticidad de la alerta
-    solicitud: str | None = Field(None, max_length=8000)    # lo que pidió el cliente, si aplica
+    para_id: int | None = None                                # dirigido a una persona de ese nivel (opcional)
+    fabrica: str | None = Field(None, max_length=120)         # solo para la fábrica: fabricante o proveedor…
+    fabrica_caso: str | None = Field(None, max_length=80)     # …y el número del caso que se abrió con él
 
-    @field_validator("motivo", "solicitud", mode="before")
+    @field_validator("motivo", "fabrica", "fabrica_caso", "solicitud", mode="before", check_fields=False)
     @classmethod
     def _limpio(cls, v):
         return v.strip() if isinstance(v, str) else v
+
+
+class EscalamientoIn(PaseIn):
+    caso_id: int
+    prioridad: Criticidad | None = None    # vacía: la criticidad de la alerta
+    solicitud: str | None = Field(None, max_length=8000)    # lo que pidió el cliente, si aplica
+
+
+class FabricaIn(BaseModel):
+    texto: str | None = Field(None, max_length=8000)          # lo que respondió la fábrica: vuelve a Especialistas
+    caso: str | None = Field(None, max_length=80)             # número del caso abierto con ella
+
+    @field_validator("texto", "caso", mode="before")
+    @classmethod
+    def _limpio(cls, v):
+        return (v.strip() or None) if isinstance(v, str) else v
 
 
 class TextoIn(BaseModel):
@@ -467,8 +486,18 @@ class EscalamientoOut(ORM):
     glpi_error: str | None
     reabierto_en: datetime | None = None
     reaperturas: int = 0
-    novedad: Literal["resuelto", "devuelto", "comentario"] | None = None    # sin leer; solo para quien lo escaló
-    minutos_tomar: int = 0      # hasta que un N2 lo tomó (o lo que lleva esperando); si se reabrió, desde la reapertura
+    nivel: Nivel
+    nivel_en: datetime
+    escala_id: int | None
+    escala_nombre: str
+    escala_nivel: str
+    para_id: int | None
+    para_nombre: str | None
+    fabrica: str | None
+    fabrica_caso: str | None
+    gestiona: bool = False      # quien consulta puede tomarlo, resolverlo o pasarlo
+    novedad: str | None = None  # lo que esa persona no ha leído
+    minutos_tomar: int = 0      # desde que llegó al nivel hasta que lo tomaron (o lo que lleva esperando)
     minutos_total: int = 0      # hasta que se resolvió (o lo que lleva abierto)
 
 
@@ -478,6 +507,8 @@ class EscalamientoNotaOut(ORM):
     tipo: str
     texto: str
     por_publicar: bool
+    de: str | None
+    a: str | None
     creado_en: datetime
 
 
@@ -496,6 +527,7 @@ class EscalamientoAdjuntoOut(ORM):
 
 
 class EscalamientoDetalle(EscalamientoOut):
+    destinos: list[str] = []    # a qué niveles lo puede pasar quien consulta
     motivo: str
     conclusion: str | None
     solicitud: str | None

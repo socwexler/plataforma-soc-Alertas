@@ -13,7 +13,7 @@ Reemplaza la bitácora en Excel por una aplicación web con base de datos.
 **Fase 2:**
 - Tickets en GLPI 10 u 11: se crean al registrar el caso con sus evidencias, con reintento, seguimientos, estado según la retroalimentación, solución al cerrar y sincronización del estado.
 - **Alertas por tratar:** los tickets que el SIEM crea en GLPI por correo llegan a una bandeja; al reportarlos se crea el caso con el mismo ticket.
-- **Escalamientos a N2:** el N1 pasa una alerta reportada al N2, ligada a su número y a su cliente, desde la plataforma o desde GLPI.
+- **Escalamientos por niveles:** N1, N2, N3, Especialistas y Fábrica se pasan una alerta reportada, ligada a su número y a su cliente, desde la plataforma o desde GLPI.
 - Tablero: casos por analista, criticidad por día, estados, tiempos de reporte y SLA, carga por hora, alertas y clientes.
 - **Pantallas del SOC:** vistas en movimiento para los televisores, con un enlace de solo lectura por pantalla y modo visitas.
 - Migraciones de esquema con Alembic: las actualizaciones no borran datos.
@@ -162,28 +162,42 @@ El SIEM envía un correo al buzón de GLPI y GLPI crea el ticket. **Toda alerta 
 - **SLA:** el de notificación por criticidad, desde la hora del evento hasta el reporte, igual que los demás casos. En la bandeja, el tiempo de espera se pone en rojo al superar el SLA. Si una alerta lo supera sin que nadie la tome, se envía un aviso interno (una vez; `aviso_alerta_sin_tomar`).
 - Digitar en un caso manual el ticket de una alerta pendiente la deja reportada con ese caso. El ticket de un caso que vino de la bandeja no se cambia.
 
-### Escalamientos a N2
+### Escalamientos por niveles
 
-Lo que un N1 le pide a un N2 sobre una alerta **ya reportada**. Cada escalamiento (`ESC-0001`) queda ligado al número de la alerta (WX) y, por ella, al cliente. Es interno: no cuenta como caso ni sale en informes o presentaciones. Al cliente solo le llega la respuesta que se prepare para él (ver abajo).
+| Nivel | Quién es | Puede escalar a |
+|---|---|---|
+| **N1** | Primer contacto | N2, N3, Especialistas |
+| **N2** | Diagnóstico avanzado | N1, N3, Especialistas |
+| **N3** | Ingeniería e infraestructura | N1, N2, Especialistas |
+| **Especialistas** | Consultores y expertos (rol *Especialista*) | N1, N2, N3, otro especialista y Fábrica |
+| **Fábrica** | Fabricante o proveedor, externo y sin usuarios | A nadie: es la última instancia y solo recibe de Especialistas |
+
+El nivel de cada persona es su rol. **Solo quien está en el nivel que tiene el escalamiento** lo toma, pide información, lo pasa o lo resuelve; los demás lo ven, comentan y adjuntan. El Líder y el Administrador actúan en cualquier nivel. Se puede dirigir a una persona, pero lo toma cualquiera de su nivel. El escalamiento conserva el mismo número en todo el recorrido, que se ve en el detalle.
+
+**Fábrica:** el especialista escribe el fabricante y, si lo tiene, el número del caso con ellos. **La plataforma no les envía nada:** el caso se abre por el canal de siempre y un especialista registra aquí la respuesta, con lo que vuelve a Especialistas.
+
+Es lo que un nivel le pide a otro sobre una alerta **ya reportada**. Cada escalamiento (`ESC-0001`) queda ligado al número de la alerta (WX) y, por ella, al cliente. Es interno: no cuenta como caso ni sale en informes o presentaciones. Al cliente solo le llega la respuesta que se prepare para él (ver abajo).
 
 | Estado en la plataforma | Estado del ticket en GLPI |
 |---|---|
-| **Pendiente:** ningún N2 lo ha tomado | Nuevo, o En curso si se asigna a un grupo |
-| **En atención:** un N2 lo tomó | En curso (asignado) |
-| **Devuelto al N1:** falta información | En espera |
-| **Resuelto:** con la conclusión del N2 | Resuelto, con la conclusión como solución |
+| **Pendiente:** nadie de ese nivel lo ha tomado | Nuevo, o En curso si se asigna a un grupo |
+| **En atención:** alguien del nivel lo tomó | En curso (asignado) |
+| **Falta información:** se le pidió a quien lo pasó; el nivel no cambia | En espera |
+| **En la fábrica:** espera su respuesta | En espera |
+| **Resuelto:** con la conclusión | Resuelto, con la conclusión como solución |
 
-- **Desde la plataforma:** abra la alerta y use **Escalar a N2**. Con la conexión activa se crea también el ticket en la entidad del cliente, con el título `Escalamiento N2 ESC-0001 [WX1234] COD - alerta`.
-- **Desde GLPI:** cree el ticket en la entidad del cliente con el texto configurado y el número de la alerta en el título: `Escalamiento N2 [WX1234] asunto`. La plataforma lo trae cada `GLPI_ESCAL_MINUTOS` minutos o con **Buscar en GLPI**.
+- **Desde la plataforma:** abra la alerta y use **Escalar**. Con la conexión activa se crea también el ticket en la entidad del cliente, con el título `Escalamiento N2 ESC-0001 [WX1234] COD - alerta` (`N1`, `N3` o `Especialista` según el nivel). Al pasar de nivel, el ticket cambia de grupo y el paso queda como seguimiento.
+- **Desde GLPI:** cree el ticket en la entidad del cliente con el texto configurado y el número de la alerta en el título: `Escalamiento N2 [WX1234] asunto`, o con `Escalamiento N1`, `Escalamiento N3` o `Escalamiento Especialista` para esos niveles. La plataforma lo trae cada `GLPI_ESCAL_MINUTOS` minutos o con **Buscar en GLPI**.
 - **Sin enlazar:** si el ticket no trae el número, trae varios, la alerta no existe o es de otro cliente, no se adivina: queda en esa pestaña con el motivo y se enlaza a mano, o se corrige el título en GLPI.
-- **Ida y vuelta:** comentarios, técnico, estado y solución pasan en los dos sentidos. Un técnico de GLPI se reconoce como usuario de la plataforma si tiene el mismo nombre de usuario o el mismo nombre. GLPI asigna como técnico a quien crea el ticket; a esa persona no se la toma como el N2 que lo atiende.
+- **Ida y vuelta:** comentarios, técnico, estado y solución pasan en los dos sentidos. Un técnico de GLPI se reconoce como usuario de la plataforma si tiene el mismo nombre de usuario o el mismo nombre. GLPI asigna como técnico a quien crea el ticket; a esa persona no se la toma como quien lo atiende. Si en GLPI se asigna a alguien de otro nivel permitido, el escalamiento pasa a ese nivel; **cambiar solo el grupo en GLPI no lo mueve**.
 - **Fallas:** si GLPI no responde, el escalamiento se guarda igual y se reintenta. Si alguien cierra el ticket en GLPI, el escalamiento queda resuelto; solo se reabre con el botón **Reabrir**.
 - **Archivos y capturas:** se adjuntan o se pegan con Ctrl+V al escalar y en el detalle, con los mismos tipos y límites que la alerta, y también correos `.eml` y `.msg`. Con la conexión activa van como documentos del ticket. Los que alguien agregue directamente en GLPI no se traen.
-- **Respuesta al cliente:** pestaña del escalamiento con un correo de solo texto, sin la plantilla de la alerta. Se propone con lo que pidió el cliente y la conclusión del N2, y el analista lo edita. Lleva únicamente los archivos marcados **Para el cliente** (ninguno viene marcado). Se usa con *Copiar para correo*, *Copiar asunto*, *Copiar texto plano* o *Generar borrador de Outlook*. Los destinatarios salen del cliente, el asunto es el de la alerta con «RE:», y avisa si el texto menciona a otro cliente o datos internos (ESC, N2, SLA). **No se envía nada.** Queda en la conversación quién generó el borrador, para quién y con qué texto.
-- **Reabrir:** si el cliente vuelve a responder, cualquier analista lo reabre con lo que dijo. Queda pendiente para el N2 con la nueva solicitud, y la conclusión y la respuesta anteriores se conservan en la conversación. Los tiempos cuentan desde la reapertura. El ticket de GLPI también se reabre; si GLPI no lo permite, se avisa.
-- **Quién:** N1 a Administrador crean, comentan, responden y enlazan; tomar, devolver, liberar y resolver es de N2 o superior. El CISO no los ve. El menú muestra al N2 los pendientes y al N1 los suyos devueltos o con algo del N2 sin leer.
-- **Avisos a quien lo escaló:** cuando el N2 lo resuelve, lo devuelve o lo comenta (aquí o en GLPI), esa persona recibe un aviso en pantalla en menos de un minuto, en la sección donde esté, y puede abrirlo sin salir de lo que está haciendo. En la bandeja queda marcado **Nuevo** y en la vista **Sin leer** hasta que lo abra; cerrar el aviso no lo marca como leído. Solo lo ve quien lo escaló y no depende del correo.
-- **Activarlo:** *Configuración → GLPI → Conectar los escalamientos a N2 con GLPI*. Se reconocen por el texto del título o por una categoría propia; se puede indicar el grupo al que se asignan y una entidad aparte, si los clientes entran a GLPI y no deben verlos. Sin la conexión, los escalamientos funcionan solo en la plataforma.
+- **Respuesta al cliente:** pestaña del escalamiento con un correo de solo texto, sin la plantilla de la alerta. Se propone con lo que pidió el cliente y la conclusión, y el analista lo edita. Lleva únicamente los archivos marcados **Para el cliente** (ninguno viene marcado). Se usa con *Copiar para correo*, *Copiar asunto*, *Copiar texto plano* o *Generar borrador de Outlook*. Los destinatarios salen del cliente, el asunto es el de la alerta con «RE:», y avisa si el texto menciona a otro cliente o datos internos (ESC, N2, SLA). **No se envía nada.** Queda en la conversación quién generó el borrador, para quién y con qué texto.
+- **Reabrir:** si el cliente vuelve a responder, cualquier analista lo reabre con lo que dijo. Queda pendiente en el nivel que lo resolvió (si fue la fábrica, en Especialistas) con la nueva solicitud, y la conclusión y la respuesta anteriores se conservan en la conversación. Los tiempos cuentan desde la reapertura. El ticket de GLPI también se reabre; si GLPI no lo permite, se avisa.
+- **Quién:** crean, comentan, responden y enlazan N1, N2, N3, Especialista, Líder y Administrador. Preparar la respuesta al cliente, reabrir y marcar archivos *Para el cliente* no son del Especialista. El CISO no los ve.
+- **Mi bandeja:** lo que está en el nivel de la persona y lo que le pidieron a su nivel completar. El menú cuenta lo que está sin tomar en su nivel y lo suyo por responder o sin leer. Las cinco tarjetas de arriba muestran lo abierto en cada nivel y filtran la lista.
+- **Avisos en pantalla:** quien participó en el escalamiento recibe un aviso, en menos de un minuto y en la sección donde esté, cuando alguien lo resuelve, lo pasa a otro nivel, le pide información, lo responde o lo comenta (aquí o en GLPI); también la persona a quien se le dirige. Queda **Nuevo** y en **Sin leer** hasta que esa persona lo abra; cerrar el aviso no lo marca como leído. No depende del correo.
+- **Activarlo:** *Configuración → GLPI → Conectar los escalamientos con GLPI*. Se reconocen por el texto del título o por una categoría propia. Se puede indicar un grupo de GLPI por nivel (sin grupo, no se cambia) y una entidad aparte, si los clientes entran a GLPI y no deben verlos. Sin la conexión, los escalamientos funcionan solo en la plataforma.
 
 ### Pruebas sin GLPI real
 
@@ -498,8 +512,8 @@ docker compose exec api python -m scripts.migrar_bitacora "/datos/BITACORA_NOC.x
 |---|:-:|:-:|:-:|:-:|:-:|:-:|
 | Ver todos los casos | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | Crear casos; editar y comentar los propios | ✓ | ✓ | ✓ | ✓ | – | ✓ |
-| Escalar alertas a N2, comentar, reabrir y preparar la respuesta al cliente | ✓ | ✓ | ✓ | ✓ | – | ✓ |
-| Tomar, devolver y resolver escalamientos | – | ✓ | ✓ | ✓ | – | ✓ |
+| Escalar alertas según la matriz de niveles; atender las de su nivel (el Líder y el Administrador, las de todos) | ✓ | ✓ | ✓ | ✓ | – | ✓ |
+| Reabrir un escalamiento y preparar la respuesta al cliente | ✓ | ✓ | ✓ | ✓ | – | ✓ |
 | Consultar la base de conocimiento | ✓ | ✓ | ✓ | ✓ | – | ✓ |
 | Revisar casos de N1; editar, comentar y anular cualquiera | – | ✓ | ✓ | ✓ | – | ✓ |
 | Tablero e inicio; ver y descargar informes | – | ✓ | ✓ | ✓ | ✓ | ✓ |
@@ -511,7 +525,8 @@ docker compose exec api python -m scripts.migrar_bitacora "/datos/BITACORA_NOC.x
 | Administrar administradores; enviar a GLPI todos los casos sin ticket | – | – | – | – | – | ✓ |
 
 - Los permisos se definen en `backend/app/security.py` (`PERMISOS`) y se validan en el servidor; el menú solo los refleja.
-- N2 y N3 tienen hoy los mismos permisos.
+- N2 y N3 tienen hoy los mismos permisos; en los escalamientos cada uno atiende los de su nivel.
+- **Especialista:** ve todos los casos en solo consulta, atiende los escalamientos de su nivel y los de la fábrica, y consulta la base de conocimiento. No crea ni revisa casos, no escribe al cliente y no ve tablero, informes ni contratos.
 - El Líder administra usuarios, pero no puede crear, modificar ni nombrar administradores. Nadie cambia su propio rol.
 
 ### Revisión de los casos de N1
@@ -544,9 +559,9 @@ Menú *Configuración* (Líder SOC y Administrador). Lo guardado allí reemplaza
 - **SLA de notificación por criticidad** (en *General*): minutos entre la alerta del SIEM y el reporte al cliente. Predeterminado: crítica 35, alta 45, media 120 y baja 240. Se aplica también a los casos ya registrados; los informes finales no cambian. Una criticidad no puede tener un plazo mayor que la siguiente menos grave. El antiguo `SLA_MINUTOS` del `.env` ya no se usa.
 - **General:** duración de la sesión, límites de archivos, fondo del mapa, dirección de la plataforma.
 - **Correo al cliente:** copias fijas, dominio propio, plazo, marca TLP. La alerta sigue siendo un borrador: no se envía.
-- **Avisos internos:** correo SMTP **solo al dominio propio** para casos por revisar (agrupados), devueltos (al analista), fallas de GLPI, alertas de GLPI que superan su SLA sin que nadie las tome y escalamientos a N2 (nuevos, devueltos y resueltos). Llevan número, cliente, alerta y criticidad. Si el correo falla, el caso se guarda igual y se reintenta hasta 6 veces; a las 24 horas se descarta.
+- **Avisos internos:** correo SMTP **solo al dominio propio** para casos por revisar (agrupados), devueltos (al analista), fallas de GLPI, alertas de GLPI que superan su SLA sin que nadie las tome y escalamientos (nuevos, con información pendiente y resueltos). Llevan número, cliente, alerta y criticidad. Si el correo falla, el caso se guarda igual y se reintenta hasta 6 veces; a las 24 horas se descarta.
 - **SharePoint:** origen de los anexos del informe (carpeta sincronizada o Microsoft Graph) y prueba. La pestaña trae una guía «Cómo activarlo» que marca los pasos ya listos, con la línea del `.env`, la solicitud para TI lista para copiar y lo que el equipo debe hacer cada mes.
-- **GLPI** y **FortiSIEM:** conexión y prueba. En GLPI también se activan la bandeja *Alertas por tratar* y los *Escalamientos a N2*, con sus criterios. De FortiSIEM solo se prueba; los anexos se cargan por archivo.
+- **GLPI** y **FortiSIEM:** conexión y prueba. En GLPI también se activan la bandeja *Alertas por tratar* y los *Escalamientos*, con sus criterios. De FortiSIEM solo se prueba; los anexos se cargan por archivo.
 - **Asistente de IA:** Gemini (activar, URL, modelo, clave, máximo diario), prueba y medición de uso y aciertos. Ver *Asistente de IA (Gemini)*.
 - **Otras APIs:** registro y prueba de conexiones; usarlas requiere desarrollo.
 - **Pantallas del SOC:** televisores con su enlace. Ver *Pantallas del SOC*.

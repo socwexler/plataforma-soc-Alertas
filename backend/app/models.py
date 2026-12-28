@@ -12,7 +12,9 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 from .config import settings
 from .db import Base
 
-ROLES = ("N1", "N2", "N3", "LIDER", "CISO", "ADMIN")
+ROLES = ("N1", "N2", "N3", "ESPECIALISTA", "LIDER", "CISO", "ADMIN")
+# Niveles de los escalamientos y su nombre. La fábrica (fabricante o proveedor) es externa: no tiene usuarios
+NIVELES_ESCAL = {"N1": "N1", "N2": "N2", "N3": "N3", "ESPECIALISTA": "Especialistas", "FABRICA": "Fábrica"}
 REVISIONES = ("PENDIENTE", "REVISADO", "OBSERVADO")
 # Gestión de calidad: resultado de la revisión, del mejor al más serio (el orden se usa para contar)
 NIVELES_CALIDAD = ("CONFORME", "ACOMPANAMIENTO", "MEJORA", "NO_CONFORMIDAD")
@@ -389,13 +391,14 @@ class Alerta(Base):
 
 
 class Escalamiento(Base):
-    """Lo que el N1 pasa al N2 sobre una alerta reportada (WX). Interno: no es un caso y no cuenta como tal en ninguna cifra."""
+    """Lo que un nivel pasa a otro (matriz en escalamientos.REGLAS) sobre una alerta reportada (WX). Interno: no es un caso y no
+    cuenta como tal en ninguna cifra."""
     __tablename__ = "escalamientos"
     __table_args__ = (
         CheckConstraint(_in("estado", ESTADOS_ESCAL), name="ck_escal_estado"),
         CheckConstraint(_in("prioridad", CRITICIDADES), name="ck_escal_prioridad"),
         CheckConstraint("origen IN ('app', 'glpi')", name="ck_escal_origen"),
-        CheckConstraint("novedad IN ('resuelto', 'devuelto', 'comentario')", name="ck_escal_novedad"),
+        CheckConstraint(_in("nivel", NIVELES_ESCAL), name="ck_escal_nivel"),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -421,9 +424,16 @@ class Escalamiento(Base):
     respuesta_por: Mapped[str | None] = mapped_column(String(120))
     reabierto_en: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))   # los tiempos cuentan desde aquí
     reaperturas: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
-    # Lo último que hizo el N2 y quien lo escaló no ha leído (vacío: nada). Se borra cuando esa persona lo abre
-    novedad: Mapped[str | None] = mapped_column(String(12))
-    novedad_en: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    nivel: Mapped[str] = mapped_column(String(12), index=True)       # quién lo tiene ahora
+    nivel_en: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())   # desde cuándo
+    # Quien lo pasó a ese nivel: a esa persona vuelve si falta información. Pasarlo a la fábrica no lo cambia
+    escala_id: Mapped[int | None] = mapped_column(ForeignKey("usuarios.id", name="fk_escal_escala"))
+    escala_nombre: Mapped[str] = mapped_column(String(120))
+    escala_nivel: Mapped[str] = mapped_column(String(12))            # nivel (o rol) desde el que lo pasó
+    para_id: Mapped[int | None] = mapped_column(ForeignKey("usuarios.id", name="fk_escal_para"))   # dirigido a alguien (opcional)
+    para_nombre: Mapped[str | None] = mapped_column(String(120))
+    fabrica: Mapped[str | None] = mapped_column(String(120))         # fabricante o proveedor y el caso que se abrió con él
+    fabrica_caso: Mapped[str | None] = mapped_column(String(80))
     glpi_ticket_id: Mapped[int | None] = mapped_column(Integer, unique=True)
     glpi_entidad_id: Mapped[int | None] = mapped_column(Integer)
     # Última lectura del ticket: de GLPI solo se aplica lo que cambió desde ella
@@ -447,7 +457,7 @@ class Escalamiento(Base):
 
 
 class EscalamientoNota(Base):
-    """Conversación entre el N1 y el N2 y cambios de estado. Los seguimientos de GLPI llevan su número para no repetirlos."""
+    """Conversación entre los niveles y cambios de estado. Con `a`, es un paso del recorrido (de un nivel a otro). Los seguimientos de GLPI llevan su número para no repetirlos."""
     __tablename__ = "escalamiento_notas"
     __table_args__ = (UniqueConstraint("escalamiento_id", "glpi_seguimiento_id", name="uq_escal_nota_glpi"),)
 
@@ -455,11 +465,25 @@ class EscalamientoNota(Base):
     escalamiento_id: Mapped[int] = mapped_column(ForeignKey("escalamientos.id", ondelete="CASCADE"), index=True)
     autor_id: Mapped[int | None] = mapped_column(ForeignKey("usuarios.id"))
     autor_nombre: Mapped[str] = mapped_column(String(120))
-    tipo: Mapped[str] = mapped_column(String(12))   # estado | comentario | devuelto | respuesta | conclusion | glpi | reabierto | archivo | correo
+    tipo: Mapped[str] = mapped_column(String(12))   # estado | comentario | devuelto | respuesta | conclusion | glpi | reabierto | archivo | correo | escalado | fabrica
     texto: Mapped[str] = mapped_column(Text)
     por_publicar: Mapped[bool] = mapped_column(Boolean, default=False)   # falta llevarla al ticket
     glpi_seguimiento_id: Mapped[int | None] = mapped_column(Integer)
+    de: Mapped[str | None] = mapped_column(String(12))
+    a: Mapped[str | None] = mapped_column(String(12))
     creado_en: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class EscalamientoNovedad(Base):
+    """Lo último que pasó y esa persona no ha leído (sin fila: nada). Se borra cuando lo abre."""
+    __tablename__ = "escalamiento_novedades"
+    __table_args__ = (CheckConstraint("que IN ('resuelto', 'devuelto', 'comentario', 'escalado', 'asignado', 'respondido')", name="ck_escal_novedad_que"),)
+
+    escalamiento_id: Mapped[int] = mapped_column(ForeignKey("escalamientos.id", ondelete="CASCADE"), primary_key=True)
+    usuario_id: Mapped[int] = mapped_column(ForeignKey("usuarios.id", ondelete="CASCADE"), primary_key=True, index=True)
+    que: Mapped[str] = mapped_column(String(12))
+    por: Mapped[str] = mapped_column(String(120))
+    en: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
 
 class EscalamientoAdjunto(Base):

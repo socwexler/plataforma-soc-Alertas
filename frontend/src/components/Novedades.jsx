@@ -1,13 +1,13 @@
 import { useEffect, useMemo, useState } from "react";
 import { useAuth } from "../auth";
-import { NOVEDADES } from "../util";
+import { NIVELES, NOVEDADES } from "../util";
 import { DetalleEscalamiento } from "./Escalamiento";
 
 const MAX = 3;
 const clave = (n) => `${n.id}:${n.en}`;
 const leer = (k) => { try { return JSON.parse(localStorage.getItem(k)) || []; } catch { return []; } };
 
-/** Avisos en pantalla a quien escaló: lo que hizo el N2 y no ha leído. Se abren encima, sin salir de lo que esté haciendo. */
+/** Avisos en pantalla a quienes participaron en un escalamiento: lo que pasó y no han leído. Se abren encima, sin salir de lo que esté haciendo. */
 export default function Novedades({ lista, oculto }) {
   const { usuario } = useAuth();
   const k = `soc_novedades_${usuario.id}`;
@@ -31,14 +31,14 @@ export default function Novedades({ lista, oculto }) {
         {pend.slice(0, MAX).map((n) => (
           <div key={clave(n)} className={`novedad nov-${n.novedad}`}>
             <button type="button" className="nov-ver" onClick={() => { cerrar([n]); setVer(n.id); }}>
-              <b>{NOVEDADES[n.novedad]} {n.numero}</b>
+              <b>{n.novedad === "escalado" ? `${n.por} pasó ${n.numero} a ${NIVELES[n.nivel]}` : `${n.por} ${NOVEDADES[n.novedad]} ${n.numero}`}</b>
               <span>{[n.cliente, n.caso_numero].filter(Boolean).join(" · ")}{(n.cliente || n.caso_numero) && " · "}{n.titulo}</span>
               <em>Ver</em>
             </button>
-            <button type="button" className="nov-x" aria-label={`Cerrar el aviso de ${n.numero}`} title="Cerrar: sigue sin leer en Escalamientos N2" onClick={() => cerrar([n])}>×</button>
+            <button type="button" className="nov-x" aria-label={`Cerrar el aviso de ${n.numero}`} title="Cerrar: sigue sin leer en Escalamientos" onClick={() => cerrar([n])}>×</button>
           </div>
         ))}
-        {pend.length > MAX && <div className="novedad nov-mas"><span>y {pend.length - MAX} más en Escalamientos N2 → Sin leer</span>
+        {pend.length > MAX && <div className="novedad nov-mas"><span>y {pend.length - MAX} más en Escalamientos → Sin leer</span>
           <button type="button" className="nov-x" aria-label="Cerrar todos los avisos" title="Cerrar todos" onClick={() => cerrar(pend)}>×</button></div>}
       </div>
       {ver && <DetalleEscalamiento key={ver} id={ver} onCerrar={() => setVer(null)} />}

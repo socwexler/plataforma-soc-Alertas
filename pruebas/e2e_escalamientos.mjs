@@ -1,4 +1,4 @@
-// Escalamientos de N1 a N2: enlace con la alerta (WX) y su cliente, roles, ida y vuelta con GLPI (simulador) y fallas.
+// Escalamientos: enlace con la alerta (WX) y su cliente, roles, ida y vuelta con GLPI (simulador) y fallas.
 import fs from "fs";
 import { execFileSync } from "child_process";
 const [puerto, env, bitacora] = process.argv.slice(2); const B = `http://127.0.0.1:${puerto}/api`;
@@ -114,7 +114,7 @@ const av = sql("select string_agg(asunto || cuerpo || para::text, ' ') from avis
 [s, r] = await j(A, "/usuarios/" + U.N2B.id, "DELETE"); ver("un usuario con escalamientos no se elimina", s === 409 && /escalamiento/.test(r.detail), r);
 if (bitacora) { /* el bloqueo de «Reemplazar» usa un caso importado */
   const imp = sql("select id from casos where origen='migracion' and anulado_en is null order by id limit 1"); if (imp) { await j(T.N1, "/escalamientos", "POST", { caso_id: +imp, motivo }); const fd = new FormData(); fd.append("archivo", new Blob([fs.readFileSync(bitacora)]), "b.xlsx"); fd.append("modo", "reemplazar");
-    const x = await fetch(B + "/importaciones?modo=reemplazar", { method: "POST", headers: { Authorization: "Bearer " + A }, body: fd }), y = await x.text(); ver("«Reemplazar» no borra casos con escalamientos", !x.ok && /escalamientos a N2|evaluación|adjuntos|anulados/.test(y), y.slice(0, 200)); } }
+    const x = await fetch(B + "/importaciones?modo=reemplazar", { method: "POST", headers: { Authorization: "Bearer " + A }, body: fd }), y = await x.text(); ver("«Reemplazar» no borra casos con escalamientos", !x.ok && /escalamientos|evaluación|adjuntos|anulados/.test(y), y.slice(0, 200)); } }
 
 sim("/_poner/varios/no"); await conf({ glpi_escal_activo: false, glpi_escal_entidad_id: null, glpi_escal_categoria_id: null, glpi_escal_grupo_id: null });
 console.log(f ? `FALLOS: ${f} de ${n}` : `TODO BIEN: ${n} comprobaciones`);

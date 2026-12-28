@@ -17,7 +17,7 @@ from sqlalchemy.orm import Session
 from . import correo
 from .config import settings
 from .db import SessionLocal
-from .models import Aviso, Caso, Usuario
+from .models import NIVELES_ESCAL, Aviso, Caso, Usuario
 
 log = logging.getLogger("uvicorn.error")
 MAX_INTENTOS = 6
@@ -86,22 +86,30 @@ def _linea_escal(e) -> str:
 
 
 def escalamiento_nuevo(db: Session, e, reabre: str | None = None):
-    """Nuevo, o reabierto porque el cliente volvió a responder (reabre: quién lo reabrió)."""
+    """Llegó a un nivel, o se reabrió porque el cliente volvió a responder (reabre: quién lo reabrió). Va a la persona a la que se
+    dirigió; si a nadie, a los N3 o Especialistas; en N1 y N2 (o si no tienen correo), a los destinatarios generales."""
     if settings.aviso_escalamientos:
-        _encolar(db, "escalamiento", f"Escalamiento {'reabierto' if reabre else 'a N2'}: {e.numero}",
-                 f"{_linea_escal(e)}\n\n" + (f"Lo reabrió {reabre} por una respuesta del cliente." if reabre else f"Lo escaló {e.creador_nombre}."))
+        quienes = [Usuario.id == e.para_id] if e.para_id else [Usuario.rol == e.nivel] if e.nivel in ("N3", "ESPECIALISTA") else None
+        para = []
+        for x in db.scalars(select(Usuario.email).where(Usuario.activo, Usuario.email.is_not(None), *quienes)) if quienes else ():
+            try:
+                para += _propios(x)
+            except correo.ErrorCorreo:
+                pass
+        _encolar(db, "escalamiento", f"Escalamiento {'reabierto' if reabre else 'a ' + NIVELES_ESCAL[e.nivel]}: {e.numero}",
+                 f"{_linea_escal(e)}\n\n" + (f"Lo reabrió {reabre} por una respuesta del cliente." if reabre else f"Lo escaló {e.escala_nombre}."), para)
 
 
-def escalamiento_cambio(db: Session, e, que: str):
-    """Devuelto o resuelto: solo a quien lo escaló y sin el texto del N2 (se lee en la plataforma)."""
-    if settings.aviso_escalamientos and e.creador_id:
-        u = db.get(Usuario, e.creador_id)
+def escalamiento_cambio(db: Session, e, que: str, a: list[int]):
+    """Piden información o quedó resuelto: solo a quienes lo escalaron (a) y sin el texto (se lee en la plataforma)."""
+    for uid in a if settings.aviso_escalamientos else ():
+        u = db.get(Usuario, uid)
         try:
             para = _propios(u.email if u else None)
         except correo.ErrorCorreo:
             para = []
         if para:
-            _encolar(db, "escalamiento", f"{e.numero} {que}", f"{_linea_escal(e)}\n\nEl N2 lo dio por {que}. Consulte la respuesta en la plataforma.", para)
+            _encolar(db, "escalamiento", f"{e.numero} {que}", f"{_linea_escal(e)}\n\n{NIVELES_ESCAL[e.nivel]} lo dio por {que}. Consulte la respuesta en la plataforma.", para)
 
 
 def alerta_sin_tomar(db: Session, a, minutos: int):

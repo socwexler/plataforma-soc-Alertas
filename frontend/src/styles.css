@@ -610,3 +610,36 @@ tr.click:hover .cliente-nombre b, .cliente-nombre:focus-visible b { color: var(-
 .tabla tr.fila-nueva td { font-weight: 600; }
 @media (prefers-reduced-motion: reduce) { .novedad { animation: none; } }
 @media print { .novedades { display: none; } }
+
+/* Niveles de los escalamientos: N1, N2, N3, Especialistas y Fábrica */
+:root { --nv-N1: #1d5fd1; --nv-N2: #0b7a6e; --nv-N3: #6d35d6; --nv-ESPECIALISTA: #96590a; --nv-FABRICA: #c2162f; }
+:root[data-tema="oscuro"] { --nv-N1: #8ab2ff; --nv-N2: #5fd6c6; --nv-N3: #c0a2ff; --nv-ESPECIALISTA: #f5bd55; --nv-FABRICA: #ff8b99; }
+.nv-N1 { --nv: var(--nv-N1); } .nv-N2 { --nv: var(--nv-N2); } .nv-N3 { --nv: var(--nv-N3); } .nv-ESPECIALISTA { --nv: var(--nv-ESPECIALISTA); } .nv-FABRICA { --nv: var(--nv-FABRICA); }
+.nivel { --n: var(--nv, var(--tenue)); display: inline-block; padding: 2px 9px; border-radius: 7px; font-size: 12px; font-weight: 700; white-space: nowrap; color: var(--n); border: 1px solid var(--n); }
+.esc-niveles { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; margin-bottom: 10px; }
+.esc-niveles button, .esc-destinos button { text-align: left; background: var(--panel); color: var(--texto); font: inherit; border: 1px solid var(--borde); border-top: 4px solid var(--nv); border-radius: 14px; cursor: pointer; }
+.esc-niveles button { display: flex; flex-direction: column; gap: 2px; padding: 12px 14px; box-shadow: var(--sombra); }
+.esc-niveles button:hover, .esc-niveles button:focus-visible, .esc-destinos button:hover, .esc-destinos button:focus-visible { border-color: var(--nv); }
+.esc-niveles button[aria-pressed="true"], .esc-destinos button[aria-pressed="true"] { border-color: var(--nv); box-shadow: 0 0 0 2px var(--nv); }
+.esc-niveles .cab { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.esc-niveles .cab b { font-size: 15px; color: var(--nv); }
+.esc-niveles .cab em { font-style: normal; font-size: 11px; font-weight: 600; color: var(--tenue); white-space: nowrap; }
+.esc-niveles small, .esc-destinos small { font-size: 12px; color: var(--tenue); line-height: 1.35; }
+.esc-niveles .cuanto { font-size: 13px; margin: 6px 0; }
+.esc-niveles .cuanto strong { font-size: 24px; font-variant-numeric: tabular-nums; margin-right: 2px; }
+.esc-niveles .cuanto i { font-style: normal; color: var(--tenue); white-space: nowrap; }
+.esc-niveles .regla { margin-top: auto; padding-top: 7px; border-top: 1px solid var(--borde); }
+.esc-tiempos { margin: 0 2px 16px; font-size: 13px; }
+.esc-destinos { display: grid; grid-template-columns: repeat(auto-fit, minmax(128px, 1fr)); gap: 8px; }
+.esc-destinos button { display: grid; gap: 2px; padding: 8px 10px; border-radius: 10px; align-content: start; }
+.esc-ruta { list-style: none; display: flex; flex-wrap: wrap; gap: 8px 0; margin: 4px 0 14px; padding: 0; }
+.esc-ruta li { display: grid; gap: 2px; justify-items: start; align-content: start; padding-right: 34px; position: relative; }
+.esc-ruta li:not(:last-child)::after { content: "→"; position: absolute; right: 10px; top: 1px; color: var(--tenue); }
+.esc-ruta small { font-size: 11.5px; color: var(--tenue); max-width: 170px; }
+.esc-ruta .actual .nivel { background: var(--n); color: var(--panel); }
+.seguimiento.esc-nota-escalado { border-color: var(--nv-N3); }
+.seguimiento.esc-nota-fabrica { border-color: var(--nv-FABRICA); }
+.novedad.nov-escalado, .novedad.nov-respondido { border-left-color: #2a78d6; }
+.novedad.nov-asignado { border-left-color: var(--rojo); }
+@media (max-width: 1100px) { .esc-niveles { grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); } }
+@media (max-width: 600px) { .esc-niveles { grid-template-columns: 1fr 1fr; } .esc-niveles .regla { display: none; } }

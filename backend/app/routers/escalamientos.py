@@ -1,32 +1,33 @@
-"""Bandeja «Escalamientos a N2»: lo que el N1 pasa al N2 sobre una alerta ya reportada. Interno: el CISO no la ve."""
+"""Bandeja «Escalamientos»: lo que un nivel pasa a otro sobre una alerta ya reportada. Interno: el CISO no la ve."""
 from datetime import datetime, timedelta, timezone
 from typing import Literal
 
 from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Response, UploadFile
-from sqlalchemy import func, or_, select, update
+from sqlalchemy import delete, func, or_, select
 from sqlalchemy.orm import Session
 
 from .. import adjuntos, avisos, correo, escalamientos as esc
 from ..db import get_db
 from ..glpi import ErrorGLPI
-from ..models import Caso, Escalamiento, EscalamientoAdjunto, Usuario
-from ..schemas import AdjuntoIn, EnlaceIn, EscalamientoDetalle, EscalamientoIn, EscalamientoOut, RespuestaIn, TextoIn
+from ..models import NIVELES_ESCAL as NIVEL, Caso, Escalamiento, EscalamientoAdjunto, EscalamientoNovedad, Usuario
+from ..schemas import AdjuntoIn, EnlaceIn, EscalamientoDetalle, EscalamientoIn, EscalamientoOut, FabricaIn, Nivel, PaseIn, RespuestaIn, TextoIn
 from ..security import requiere, tiene
 
 router = APIRouter(prefix="/api/escalamientos", tags=["escalamientos"])
 PRIORIDAD = {"Crítica": 0, "Alta": 1, "Media": 2, "Baja": 3}
 VISTAS = {"abiertos": esc.ABIERTOS, "devueltos": ("DEVUELTO",), "resueltos": ("RESUELTO",)}
-ANALISTA, REVISOR = requiere("casos.crear"), requiere("casos.revisar")
+# VER: la bandeja y lo que permita la matriz (_gestiona). ANALISTA: además escribe al cliente (no los especialistas)
+VER, ANALISTA = requiere("escalamientos.ver"), requiere("casos.crear")
 
 
-def _salida(e: Escalamiento, modelo=EscalamientoOut, yo: Usuario | None = None):
+def _salida(e: Escalamiento, yo: Usuario, modelo=EscalamientoOut, novedad: str | None = None):
     ahora, inicio = datetime.now(timezone.utc), e.reabierto_en or e.creado_en
     m = lambda a, b: max(int((b - a).total_seconds() // 60), 0)  # noqa: E731
     return modelo.model_validate(e).model_copy(update={
-        "novedad": e.novedad if yo and yo.id == e.creador_id else None,    # solo le interesa a quien lo escaló
-        "minutos_tomar": m(inicio, e.tomado_en or e.resuelto_en or ahora), "minutos_total": m(inicio, e.resuelto_en or ahora)})
+        "novedad": novedad, "gestiona": esc.gestiona(e, yo), **({"destinos": list(esc.destinos(yo, e))} if modelo is EscalamientoDetalle else {}),
+        "minutos_tomar": m(e.nivel_en, e.tomado_en or e.resuelto_en or ahora), "minutos_total": m(inicio, e.resuelto_en or ahora)})
 
 
 def _uno(db: Session, eid: int, bloquear: bool = False) -> Escalamiento:
@@ -43,32 +44,66 @@ def _abierto(db: Session, eid: int, *estados: str) -> Escalamiento:
     return e
 
 
-def _cerrar(db: Session, e: Escalamiento):
+def _gestiona(db: Session, eid: int, yo: Usuario, *estados: str) -> Escalamiento:
+    """El escalamiento abierto, si quien lo pide es del nivel que lo tiene."""
+    e = _uno(db, eid, True)
+    if not esc.gestiona(e, yo):
+        raise HTTPException(403, f"{e.numero} lo tiene {NIVEL[e.nivel]}: solo ese nivel lo puede atender o pasar"
+                            if e.nivel != "FABRICA" else f"{e.numero} está en la fábrica: lo siguen los especialistas")
+    return _abierto(db, eid, *estados)
+
+
+def _en_fabrica(e: Escalamiento):
+    if e.nivel == "FABRICA":
+        raise HTTPException(409, f"{e.numero} está en la fábrica: registre primero su respuesta")
+
+
+def _pase(db: Session, datos: PaseIn, permitidos: tuple[str, ...], yo: Usuario) -> Usuario | None:
+    """Comprueba la matriz y a quién va dirigido."""
+    if datos.nivel not in permitidos:
+        raise HTTPException(422, f"No se puede escalar a {NIVEL[datos.nivel]} desde aquí. Permitido: {', '.join(NIVEL[n] for n in permitidos) or 'ninguno'}")
+    if datos.nivel == "FABRICA":
+        if len(datos.fabrica or "") < 2:
+            raise HTTPException(422, "Indique el fabricante o proveedor")
+        return None
+    if not datos.para_id:
+        return None
+    u = db.get(Usuario, datos.para_id)
+    if not u or not u.activo or u.rol != datos.nivel:
+        raise HTTPException(422, f"Esa persona no es de {NIVEL[datos.nivel]} o está deshabilitada")
+    if u.id == yo.id:
+        raise HTTPException(422, "Elija a otra persona: usted lo está escalando")
+    return u
+
+
+def _cerrar(db: Session, e: Escalamiento, yo: Usuario):
     """Guarda, publica en GLPI y devuelve el detalle. Una falla de GLPI no deshace lo hecho: queda en glpi_error."""
     db.commit()
     esc.publicar(db, e)
     db.expire_all()
-    return _salida(_uno(db, e.id), EscalamientoDetalle)
+    return _salida(_uno(db, e.id), yo, EscalamientoDetalle)
 
 
 @router.get("")
-def listar(vista: Literal["abiertos", "devueltos", "sin_enlazar", "resueltos", "todos", "sin_leer"] = "abiertos", cliente_id: int | None = None,
-           caso_id: int | None = None, mios: bool = False, q: str | None = None, pagina: int = 1, tamano: int = 50,
-           db: Session = Depends(get_db), yo: Usuario = Depends(ANALISTA)):
+def listar(vista: Literal["bandeja", "abiertos", "devueltos", "sin_enlazar", "resueltos", "todos", "sin_leer"] = "abiertos",
+           nivel: Nivel | None = None, cliente_id: int | None = None, caso_id: int | None = None, mios: bool = False, q: str | None = None, pagina: int = 1, tamano: int = 50,
+           db: Session = Depends(get_db), yo: Usuario = Depends(VER)):
     f = []
     if vista in VISTAS:
         f.append(Escalamiento.estado.in_(VISTAS[vista]))
     elif vista == "sin_enlazar":
         f += [Escalamiento.caso_id.is_(None), Escalamiento.estado != "RESUELTO"]
-    sin_leer = (Escalamiento.creador_id == yo.id) & Escalamiento.novedad.is_not(None)
-    if vista == "sin_leer":
-        f.append(sin_leer)
+    sin_leer, bandeja = esc.sin_leer(yo), esc.bandeja(yo)
+    if vista in ("sin_leer", "bandeja"):
+        f.append(sin_leer if vista == "sin_leer" else bandeja)
+    if nivel:
+        f.append(Escalamiento.nivel == nivel)
     if caso_id:
         f.append(Escalamiento.caso_id == caso_id)
     if cliente_id:
         f.append(func.coalesce(Caso.cliente_id, Escalamiento.cliente_id) == cliente_id)
     if mios:
-        f.append(or_(Escalamiento.creador_id == yo.id, Escalamiento.atiende_id == yo.id))
+        f.append(or_(*(c == yo.id for c in (Escalamiento.creador_id, Escalamiento.atiende_id, Escalamiento.escala_id, Escalamiento.para_id))))
     if q and q.strip():
         t = q.strip()
         f.append(or_(Escalamiento.numero.ilike(f"%{t}%"), Escalamiento.titulo.ilike(f"%{t}%"), Caso.numero.ilike(f"%{t}%"),
@@ -78,24 +113,39 @@ def listar(vista: Literal["abiertos", "devueltos", "sin_enlazar", "resueltos", "
     urgencia = [Escalamiento.prioridad == p for p in PRIORIDAD]
     orden = ([x.desc() for x in urgencia] + [Escalamiento.creado_en.asc()]) if vista not in ("resueltos", "todos", "sin_leer") else [Escalamiento.creado_en.desc()]
     filas = db.scalars(base.order_by(*orden, Escalamiento.id).offset((max(pagina, 1) - 1) * tamano).limit(min(max(tamano, 1), 200))).unique().all()
-    cuenta = dict(db.execute(select(Escalamiento.estado, func.count()).group_by(Escalamiento.estado)).all())
+    por_nivel, cuenta = {n: {"PENDIENTE": 0, "EN_ATENCION": 0, "DEVUELTO": 0} for n in NIVEL}, {}
+    for n, est, c in db.execute(select(Escalamiento.nivel, Escalamiento.estado, func.count()).where(Escalamiento.estado.in_(esc.ABIERTOS))
+                                .group_by(Escalamiento.nivel, Escalamiento.estado)):
+        por_nivel[n][est], cuenta[est] = c, cuenta.get(est, 0) + c
+    mias = dict(db.execute(select(EscalamientoNovedad.escalamiento_id, EscalamientoNovedad.que)
+                           .where(EscalamientoNovedad.usuario_id == yo.id, EscalamientoNovedad.escalamiento_id.in_([e.id for e in filas]))).all())
+    contar = lambda *w: db.scalar(select(func.count()).select_from(Escalamiento).where(*w))  # noqa: E731
     desde = datetime.now(timezone.utc) - timedelta(days=30)
     inicio = func.coalesce(Escalamiento.reabierto_en, Escalamiento.creado_en)
-    minutos = lambda col: func.avg(func.extract("epoch", col - inicio) / 60)  # noqa: E731
-    tomar, resolver = (db.scalar(select(minutos(c)).where(c.is_not(None), inicio >= desde))
-                       for c in (Escalamiento.tomado_en, Escalamiento.resuelto_en))
+    # el de tomarlos, desde que llegó al nivel; sin los que no esperaron a nadie (los de la fábrica)
+    tomar, resolver = (db.scalar(select(func.avg(func.extract("epoch", c - d) / 60)).where(c > d, d >= desde))
+                       for c, d in ((Escalamiento.tomado_en, Escalamiento.nivel_en), (Escalamiento.resuelto_en, inicio)))
     return {
-        "total": total, "items": [_salida(e, yo=yo) for e in filas],
+        "total": total, "items": [_salida(e, yo, novedad=mias.get(e.id)) for e in filas],
         "resumen": {"pendientes": cuenta.get("PENDIENTE", 0), "en_atencion": cuenta.get("EN_ATENCION", 0), "devueltos": cuenta.get("DEVUELTO", 0),
-                    "sin_enlazar": db.scalar(select(func.count()).select_from(Escalamiento).where(Escalamiento.caso_id.is_(None), Escalamiento.estado != "RESUELTO")),
-                    "sin_leer": db.scalar(select(func.count()).select_from(Escalamiento).where(sin_leer)),
+                    "sin_enlazar": contar(Escalamiento.caso_id.is_(None), Escalamiento.estado != "RESUELTO"),
+                    "sin_leer": contar(sin_leer), "bandeja": contar(bandeja), "por_nivel": por_nivel,
                     "promedio_tomar": round(tomar) if tomar is not None else None, "promedio_resolver": round(resolver) if resolver is not None else None},
-        "integracion": esc.estado(),
+        "nivel": esc.nivel_de(yo), "integracion": esc.estado(),
     }
 
 
+@router.get("/destinos")
+def ver_destinos(db: Session = Depends(get_db), yo: Usuario = Depends(VER)):
+    """Matriz de derivación, a quién puede escalar quien consulta una alerta y las personas de cada nivel."""
+    personas = {n: [] for n in NIVEL}
+    for u in db.scalars(select(Usuario).where(Usuario.activo, Usuario.password_hash.is_not(None), Usuario.rol.in_(NIVEL)).order_by(Usuario.nombre)):
+        personas[u.rol].append({"id": u.id, "nombre": u.nombre})
+    return {"nivel": esc.nivel_de(yo), "destinos": esc.destinos(yo), "reglas": esc.REGLAS, "personas": personas}
+
+
 @router.post("/traer")
-def traer(db: Session = Depends(get_db), _=Depends(ANALISTA)):
+def traer(db: Session = Depends(get_db), _=Depends(VER)):
     """Busca ahora en GLPI (además de la búsqueda periódica)."""
     try:
         r = esc.traer(db)
@@ -107,106 +157,149 @@ def traer(db: Session = Depends(get_db), _=Depends(ANALISTA)):
 
 
 @router.post("", response_model=EscalamientoDetalle, status_code=201)
-def crear(datos: EscalamientoIn, db: Session = Depends(get_db), yo: Usuario = Depends(ANALISTA)):
+def crear(datos: EscalamientoIn, db: Session = Depends(get_db), yo: Usuario = Depends(VER)):
     c = db.get(Caso, datos.caso_id)
     if not c:
         raise HTTPException(404, "Caso no encontrado")
     if c.anulado_en:
         raise HTTPException(409, f"{c.numero} está anulado: no se puede escalar")
-    e = Escalamiento(numero=esc.siguiente_numero(db), caso_id=c.id, titulo=" ".join(c.alerta.split())[:300], motivo=datos.motivo,
+    para = _pase(db, datos, esc.destinos(yo), yo)
+    e = Escalamiento(numero=esc.siguiente_numero(db), caso_id=c.id, nivel=datos.nivel, escala_id=yo.id, escala_nombre=yo.nombre, escala_nivel=yo.rol, titulo=" ".join(c.alerta.split())[:300], motivo=datos.motivo,
                      prioridad=datos.prioridad or c.criticidad or "Media", estado="PENDIENTE", origen="app", solicitud=datos.solicitud or None,
                      creador_id=yo.id, creador_nombre=yo.nombre, creado_en=datetime.now(timezone.utc))
     db.add(e)
     db.flush()
     db.refresh(e)
-    esc.nota(db, e, yo, "estado", f"Escalado a N2 desde {c.numero}")
-    esc.en_caso(db, e, yo, f"Escalado a N2: {e.numero}")
-    avisos.escalamiento_nuevo(db, e)
-    return _cerrar(db, e)
+    if datos.nivel == "FABRICA":
+        e.fabrica, e.fabrica_caso = datos.fabrica, datos.fabrica_caso or None
+    esc.mover(db, e, yo, datos.nivel, f"Escalado a {NIVEL[datos.nivel]} desde {c.numero}", para, inicial=True)
+    esc.en_caso(db, e, yo, f"Escalado a {NIVEL[datos.nivel]}: {e.numero}")
+    if datos.nivel != "FABRICA":
+        avisos.escalamiento_nuevo(db, e)
+    return _cerrar(db, e, yo)
 
 
 @router.get("/{eid}", response_model=EscalamientoDetalle)
-def obtener(eid: int, db: Session = Depends(get_db), yo: Usuario = Depends(ANALISTA)):
-    """Si lo abre quien lo escaló, la novedad del N2 queda leída (la respuesta todavía la trae, para saber cuál era)."""
-    e = _uno(db, eid)
-    r = _salida(e, EscalamientoDetalle, yo)
-    if r.novedad:    # solo la que se está mostrando: si llega otra en este instante, sigue sin leer
-        db.execute(update(Escalamiento).where(Escalamiento.id == eid, Escalamiento.novedad_en == e.novedad_en)
-                   .values(novedad=None, novedad_en=None).execution_options(synchronize_session=False))
+def obtener(eid: int, db: Session = Depends(get_db), yo: Usuario = Depends(VER)):
+    """Su novedad queda leída (la respuesta todavía la trae, para saber cuál era)."""
+    e, n = _uno(db, eid), db.get(EscalamientoNovedad, (eid, yo.id))
+    r = _salida(e, yo, EscalamientoDetalle, n.que if n else None)
+    if n:    # solo la que se está mostrando: si llega otra en este instante, sigue sin leer
+        db.execute(delete(EscalamientoNovedad).where(EscalamientoNovedad.escalamiento_id == eid, EscalamientoNovedad.usuario_id == yo.id,
+                                                     EscalamientoNovedad.en == n.en).execution_options(synchronize_session=False))
         db.commit()
     return r
 
 
-def _tomar(e: Escalamiento, yo: Usuario):
+def _tomar(db: Session, e: Escalamiento, yo: Usuario):
     e.atiende_id, e.atiende_nombre = yo.id, yo.nombre
+    esc.olvidar(db, e, "asignado")    # ya lo tomaron, aunque estuviera dirigido a otra persona
     e.tomado_en = e.tomado_en or datetime.now(timezone.utc)
 
 
 @router.post("/{eid}/tomar", response_model=EscalamientoDetalle)
-def tomar(eid: int, db: Session = Depends(get_db), yo: Usuario = Depends(REVISOR)):
-    e = _abierto(db, eid)
+def tomar(eid: int, db: Session = Depends(get_db), yo: Usuario = Depends(VER)):
+    e = _gestiona(db, eid, yo)
     if e.estado == "EN_ATENCION" and e.atiende_id == yo.id:
-        return _salida(e, EscalamientoDetalle)
+        return _salida(e, yo, EscalamientoDetalle)
     if e.estado != "PENDIENTE":
-        raise HTTPException(409, f"{e.numero} lo atiende {e.atiende_nombre}" if e.estado == "EN_ATENCION" else f"{e.numero} está devuelto al N1")
-    _tomar(e, yo)
+        raise HTTPException(409, f"{e.numero} lo atiende {e.atiende_nombre}" if e.estado == "EN_ATENCION" else f"{e.numero} espera información de {e.escala_nombre}")
+    _tomar(db, e, yo)
     e.estado = "EN_ATENCION"
     esc.nota(db, e, yo, "estado", "Lo tomó para atenderlo", True)
-    return _cerrar(db, e)
+    return _cerrar(db, e, yo)
+
+
+@router.post("/{eid}/escalar", response_model=EscalamientoDetalle)
+def escalar(eid: int, datos: PaseIn, db: Session = Depends(get_db), yo: Usuario = Depends(VER)):
+    """Lo pasa a otro nivel de los que permite la matriz. A la fábrica no se envía nada: queda registrado con quién se abrió el caso."""
+    e = _gestiona(db, eid, yo)
+    _en_fabrica(e)
+    para = _pase(db, datos, esc.destinos(yo, e), yo)
+    if datos.nivel == "FABRICA":
+        e.fabrica, e.fabrica_caso = datos.fabrica, datos.fabrica_caso or None
+    esc.mover(db, e, yo, datos.nivel, datos.motivo, para)
+    if datos.nivel != "FABRICA":
+        avisos.escalamiento_nuevo(db, e)
+    return _cerrar(db, e, yo)
+
+
+@router.post("/{eid}/fabrica", response_model=EscalamientoDetalle)
+def fabrica(eid: int, datos: FabricaIn, db: Session = Depends(get_db), yo: Usuario = Depends(VER)):
+    """Lo que respondió la fábrica (vuelve a Especialistas, a quien lo registra) o el número del caso abierto con ella."""
+    e = _gestiona(db, eid, yo)
+    if e.nivel != "FABRICA":
+        raise HTTPException(409, f"{e.numero} no está en la fábrica: actualice la página")
+    if not datos.texto and (not datos.caso or datos.caso == e.fabrica_caso):
+        raise HTTPException(422, "Escriba lo que respondió la fábrica o el número del caso")
+    if datos.caso and datos.caso != e.fabrica_caso:
+        e.fabrica_caso = datos.caso
+        esc.nota(db, e, yo, "estado", f"Caso en la fábrica: {datos.caso}", True)
+    if datos.texto:
+        if len(datos.texto) < 3:
+            raise HTTPException(422, "Escriba lo que respondió la fábrica")
+        ahora = datetime.now(timezone.utc)
+        e.nivel, e.nivel_en, e.tomado_en, e.atiende_id, e.atiende_nombre = "ESPECIALISTA", ahora, ahora, yo.id, yo.nombre
+        esc.nota(db, e, yo, "fabrica", datos.texto, True, de="FABRICA", a="ESPECIALISTA")
+        esc.en_caso(db, e, yo, f"{e.numero}: respondió la fábrica, vuelve a Especialistas")
+    return _cerrar(db, e, yo)
 
 
 @router.post("/{eid}/liberar", response_model=EscalamientoDetalle)
-def liberar(eid: int, db: Session = Depends(get_db), yo: Usuario = Depends(REVISOR)):
+def liberar(eid: int, db: Session = Depends(get_db), yo: Usuario = Depends(VER)):
     """Vuelve a «Pendiente», p. ej. al cambiar de turno."""
-    e = _abierto(db, eid, "EN_ATENCION")
+    e = _gestiona(db, eid, yo, "EN_ATENCION")
+    _en_fabrica(e)
     e.estado, e.atiende_id, e.atiende_nombre, e.tomado_en = "PENDIENTE", None, None, None
     esc.nota(db, e, yo, "estado", "Lo liberó: vuelve a quedar pendiente", True)
-    return _cerrar(db, e)
+    return _cerrar(db, e, yo)
 
 
 @router.post("/{eid}/devolver", response_model=EscalamientoDetalle)
-def devolver(eid: int, datos: TextoIn, db: Session = Depends(get_db), yo: Usuario = Depends(REVISOR)):
-    e = _abierto(db, eid, "PENDIENTE", "EN_ATENCION")
+def devolver(eid: int, datos: TextoIn, db: Session = Depends(get_db), yo: Usuario = Depends(VER)):
+    """Pide información a quien lo pasó. No cambia de nivel: al responder vuelve a quien lo atendía."""
+    e = _gestiona(db, eid, yo, "PENDIENTE", "EN_ATENCION")
+    _en_fabrica(e)
     if not e.atiende_nombre:
-        _tomar(e, yo)
+        _tomar(db, e, yo)
     e.estado = "DEVUELTO"
     esc.nota(db, e, yo, "devuelto", datos.texto, True)
-    avisos.escalamiento_cambio(db, e, "devuelto")
-    return _cerrar(db, e)
+    avisos.escalamiento_cambio(db, e, "devuelto", [e.escala_id] if e.escala_id not in (None, yo.id) else [])
+    return _cerrar(db, e, yo)
 
 
 @router.post("/{eid}/responder", response_model=EscalamientoDetalle)
-def responder(eid: int, datos: TextoIn, db: Session = Depends(get_db), yo: Usuario = Depends(ANALISTA)):
-    """El N1 entrega lo que faltaba: vuelve a quien lo atendía. Lo puede hacer otro analista, por los turnos."""
+def responder(eid: int, datos: TextoIn, db: Session = Depends(get_db), yo: Usuario = Depends(VER)):
+    """Entrega lo que faltaba: vuelve a quien lo atendía. Lo puede hacer otro analista, por los turnos."""
     e = _abierto(db, eid, "DEVUELTO")
     e.estado = "EN_ATENCION" if e.atiende_nombre else "PENDIENTE"
     esc.nota(db, e, yo, "respuesta", datos.texto, True)
-    return _cerrar(db, e)
+    return _cerrar(db, e, yo)
 
 
 @router.post("/{eid}/comentar", response_model=EscalamientoDetalle)
-def comentar(eid: int, datos: TextoIn, db: Session = Depends(get_db), yo: Usuario = Depends(ANALISTA)):
+def comentar(eid: int, datos: TextoIn, db: Session = Depends(get_db), yo: Usuario = Depends(VER)):
     e = _abierto(db, eid)
     esc.nota(db, e, yo, "comentario", datos.texto, True)
-    return _cerrar(db, e)
+    return _cerrar(db, e, yo)
 
 
 @router.post("/{eid}/resolver", response_model=EscalamientoDetalle)
-def resolver(eid: int, datos: TextoIn, db: Session = Depends(get_db), yo: Usuario = Depends(REVISOR)):
-    e = _abierto(db, eid)
+def resolver(eid: int, datos: TextoIn, db: Session = Depends(get_db), yo: Usuario = Depends(VER)):
+    e = _gestiona(db, eid, yo)
     if not e.caso_id:
         raise HTTPException(409, "Enlácelo primero con su alerta (WX…): la conclusión queda en ella")
     if not e.atiende_nombre:
-        _tomar(e, yo)
+        _tomar(db, e, yo)
     e.estado, e.conclusion, e.resuelto_en = "RESUELTO", datos.texto, datetime.now(timezone.utc)
     esc.nota(db, e, yo, "conclusion", datos.texto, True)
     esc.en_caso(db, e, yo, f"{e.numero} resuelto por {yo.nombre}: {datos.texto}")
-    avisos.escalamiento_cambio(db, e, "resuelto")
-    return _cerrar(db, e)
+    avisos.escalamiento_cambio(db, e, "resuelto", sorted(esc.participantes(e) - {yo.id}))
+    return _cerrar(db, e, yo)
 
 
 @router.post("/{eid}/enlazar", response_model=EscalamientoDetalle)
-def enlazar(eid: int, datos: EnlaceIn, db: Session = Depends(get_db), yo: Usuario = Depends(ANALISTA)):
+def enlazar(eid: int, datos: EnlaceIn, db: Session = Depends(get_db), yo: Usuario = Depends(VER)):
     """Para los que llegan de GLPI sin un número de alerta que sirva. Cambiar un enlace ya hecho es de los revisores."""
     e = _uno(db, eid, True)
     if e.caso_id and (e.origen != "glpi" or not tiene(yo, "casos.revisar")):
@@ -218,41 +311,41 @@ def enlazar(eid: int, datos: EnlaceIn, db: Session = Depends(get_db), yo: Usuari
     if error := esc.motivo_sin_enlace(e, c, ns[0]):
         raise HTTPException(422, error)
     if e.caso_id == c.id:
-        return _salida(e, EscalamientoDetalle)
+        return _salida(e, yo, EscalamientoDetalle)
     if e.caso_id:
         esc.en_caso(db, e, yo, f"{e.numero} se enlazó con otra alerta: {c.numero}")
     esc.enlazar(db, e, c, yo)
     esc.nota(db, e, yo, "estado", f"Enlazado con {c.numero}", True)
-    return _cerrar(db, e)
+    return _cerrar(db, e, yo)
 
 
 @router.post("/{eid}/glpi", response_model=EscalamientoDetalle)
-def reintentar(eid: int, db: Session = Depends(get_db), _=Depends(ANALISTA)):
+def reintentar(eid: int, db: Session = Depends(get_db), yo: Usuario = Depends(VER)):
     """Crea el ticket que falta o vuelve a publicar lo que falló."""
     e = _uno(db, eid)
     if not esc.integrado():
         raise HTTPException(400, "Los escalamientos con GLPI no están activados (Configuración → GLPI)")
-    return _cerrar(db, e)
+    return _cerrar(db, e, yo)
 
 
 @router.post("/{eid}/reabrir", response_model=EscalamientoDetalle)
 def reabrir(eid: int, datos: TextoIn, db: Session = Depends(get_db), yo: Usuario = Depends(ANALISTA)):
-    """El cliente volvió a responder: queda pendiente para el N2, con lo que dijo el cliente. Lo puede hacer el N1."""
+    """El cliente volvió a responder: queda pendiente en el nivel que lo resolvió, con lo que dijo. Lo puede hacer el N1."""
     e = _abierto(db, eid, "RESUELTO")
     if e.caso and e.caso.anulado_en:
         raise HTTPException(409, f"{e.caso_numero} está anulado")
     esc.marcar_reapertura(db, e)
     e.estado, e.solicitud = "PENDIENTE", datos.texto
-    e.atiende_id = e.atiende_nombre = e.tomado_en = None
+    e.atiende_id = e.atiende_nombre = e.tomado_en = e.para_id = e.para_nombre = None
     esc.nota(db, e, yo, "reabierto", datos.texto, True)
     esc.en_caso(db, e, yo, f"{e.numero} reabierto por respuesta del cliente: {datos.texto}")
     avisos.escalamiento_nuevo(db, e, reabre=yo.nombre)
-    return _cerrar(db, e)
+    return _cerrar(db, e, yo)
 
 
 # ------------------------------------------------------------------ archivos y capturas
 @router.post("/{eid}/adjuntos", response_model=EscalamientoDetalle, status_code=201)
-def subir(eid: int, archivos: list[UploadFile], descripciones: list[str] = Form([]), db: Session = Depends(get_db), yo: Usuario = Depends(ANALISTA)):
+def subir(eid: int, archivos: list[UploadFile], descripciones: list[str] = Form([]), db: Session = Depends(get_db), yo: Usuario = Depends(VER)):
     """En cualquier estado: después de resolver se necesitan para la respuesta al cliente. Con GLPI van como documentos del ticket."""
     e = _uno(db, eid, True)
     try:
@@ -261,7 +354,7 @@ def subir(eid: int, archivos: list[UploadFile], descripciones: list[str] = Form(
         raise HTTPException(422, str(x))
     e.adjuntos += [EscalamientoAdjunto(subido_por_id=yo.id, subido_por=yo.nombre, incluir=False, **d) for d in datos]
     esc.nota(db, e, yo, "archivo", "Agregó " + ", ".join(d["nombre"] for d in datos))
-    return _cerrar(db, e)
+    return _cerrar(db, e, yo)
 
 
 def _adjunto(db: Session, eid: int, aid: int) -> EscalamientoAdjunto:
@@ -272,7 +365,7 @@ def _adjunto(db: Session, eid: int, aid: int) -> EscalamientoAdjunto:
 
 
 @router.get("/{eid}/adjuntos/{aid}")
-def descargar(eid: int, aid: int, db: Session = Depends(get_db), _=Depends(ANALISTA)):
+def descargar(eid: int, aid: int, db: Session = Depends(get_db), _=Depends(VER)):
     a = _adjunto(db, eid, aid)
     return Response(a.contenido, media_type=a.mime, headers={
         "Content-Disposition": f"attachment; filename*=UTF-8''{quote(a.nombre)}",
@@ -280,9 +373,11 @@ def descargar(eid: int, aid: int, db: Session = Depends(get_db), _=Depends(ANALI
 
 
 @router.patch("/{eid}/adjuntos/{aid}", response_model=EscalamientoDetalle)
-def marcar(eid: int, aid: int, datos: AdjuntoIn, db: Session = Depends(get_db), yo: Usuario = Depends(ANALISTA)):
+def marcar(eid: int, aid: int, datos: AdjuntoIn, db: Session = Depends(get_db), yo: Usuario = Depends(VER)):
     e, a = _uno(db, eid, True), _adjunto(db, eid, aid)
     if datos.incluir is not None and datos.incluir != a.incluir:
+        if not tiene(yo, "casos.crear"):
+            raise HTTPException(403, "Lo que va al cliente lo eligen los analistas")
         if a.tipo == "GESTION":
             raise HTTPException(422, "Es un correo guardado: es interno y no va en la respuesta al cliente")
         a.incluir = datos.incluir
@@ -291,20 +386,20 @@ def marcar(eid: int, aid: int, datos: AdjuntoIn, db: Session = Depends(get_db), 
         a.descripcion = (datos.descripcion or "").strip() or None
     db.commit()
     db.expire_all()
-    return _salida(_uno(db, eid), EscalamientoDetalle)
+    return _salida(_uno(db, eid), yo, EscalamientoDetalle)
 
 
 @router.delete("/{eid}/adjuntos/{aid}", response_model=EscalamientoDetalle)
-def quitar(eid: int, aid: int, db: Session = Depends(get_db), yo: Usuario = Depends(ANALISTA)):
+def quitar(eid: int, aid: int, db: Session = Depends(get_db), yo: Usuario = Depends(VER)):
     """Quien lo subió o un revisor. Si ya está en el ticket de GLPI, allá se conserva."""
     e, a = _uno(db, eid, True), _adjunto(db, eid, aid)
     if a.subido_por_id != yo.id and not tiene(yo, "casos.revisar"):
-        raise HTTPException(403, f"Lo subió {a.subido_por}: solo esa persona o un N2 lo puede quitar")
+        raise HTTPException(403, f"Lo subió {a.subido_por}: solo esa persona o un revisor lo puede quitar")
     esc.nota(db, e, yo, "archivo", f"Quitó {a.nombre} (SHA-256 {a.sha256[:16]}…)" + (f"; en GLPI queda el documento {a.glpi_documento_id}" if a.glpi_documento_id else ""))
     e.adjuntos.remove(a)
     db.commit()
     db.expire_all()
-    return _salida(_uno(db, eid), EscalamientoDetalle)
+    return _salida(_uno(db, eid), yo, EscalamientoDetalle)
 
 
 # ------------------------------------------------------------------ respuesta al cliente
